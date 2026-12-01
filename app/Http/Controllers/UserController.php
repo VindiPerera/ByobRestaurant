@@ -10,6 +10,13 @@ class UserController extends Controller
 {
     public function updatePassword(Request $request, User $user)
     {
+        abort_unless($this->currentUser()->canManage($user), 403);
+
+        // Update the signed-in instance so changing your own password keeps you logged in.
+        if ($user->is($this->currentUser())) {
+            $user = $this->currentUser();
+        }
+
         $validated = $request->validate([
             'password' => 'required|string|min:8|confirmed',
         ]);

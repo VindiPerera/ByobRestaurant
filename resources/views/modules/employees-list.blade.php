@@ -20,6 +20,12 @@
             </div>
         @endif
 
+        @if(session('error') || $errors->any())
+            <div class="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
+                <i class="fas fa-exclamation-circle mr-2"></i>{{ session('error') ?? $errors->first() }}
+            </div>
+        @endif
+
         <div class="bg-white rounded-lg shadow-sm border border-gray-100 overflow-hidden">
             @if($employees->count() > 0)
                 <div class="overflow-x-auto">
@@ -36,6 +42,10 @@
                         </thead>
                         <tbody class="divide-y divide-gray-200">
                             @foreach($employees as $employee)
+                                @php
+                                    $canManage = $employee->user && auth()->user()->canManage($employee->user);
+                                    $isSelf = $employee->user?->is(auth()->user());
+                                @endphp
                                 <tr class="hover:bg-gray-50 transition-colors">
                                     <td class="px-6 py-4 text-sm font-medium text-gray-900">{{ $employee->user?->name ?? '—' }}</td>
                                     <td class="px-6 py-4 text-sm text-gray-600">{{ $employee->user?->email ?? '—' }}</td>
@@ -45,9 +55,13 @@
                                         </span>
                                     </td>
                                     <td class="px-6 py-4 text-sm">
-                                        <button type="button" class="text-purple-600 hover:text-purple-800 font-semibold" onclick="openPasswordModal({{ $employee->user?->id ?? 0 }}, '{{ addslashes($employee->user?->name ?? '') }}')"  @if(!$employee->user) disabled @endif>
+                                        @if($canManage)
+                                        <button type="button" class="text-purple-600 hover:text-purple-800 font-semibold" onclick="openPasswordModal({{ $employee->user?->id ?? 0 }}, '{{ addslashes($employee->user?->name ?? '') }}')">
                                             <i class="fas fa-key mr-1"></i>Change Password
                                         </button>
+                                        @else
+                                            <span class="text-gray-400">Admin only</span>
+                                        @endif
                                     </td>
                                     <td class="px-6 py-4 text-sm">
                                         <span class="px-3 py-1 rounded-full text-xs font-semibold {{ ($employee->user?->status === 'active') ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800' }}">
@@ -56,9 +70,11 @@
                                     </td>
                                     <td class="px-6 py-4 text-center">
                                         <div class="flex items-center justify-center gap-2">
+                                            @if($canManage)
                                             <a href="{{ route('employees.edit', $employee) }}" class="text-blue-600 hover:text-blue-800 text-sm font-semibold">
                                                 <i class="fas fa-edit mr-1"></i>Edit
                                             </a>
+                                                @unless($isSelf)
                                             <form action="{{ route('employees.destroy', $employee) }}" method="POST" style="display:inline;" onsubmit="return confirm('Are you sure?')">
                                                 @csrf
                                                 @method('DELETE')
@@ -66,6 +82,10 @@
                                                     <i class="fas fa-trash mr-1"></i>Delete
                                                 </button>
                                             </form>
+                                                @endunless
+                                            @else
+                                                <span class="text-gray-400 text-sm">Admin only</span>
+                                            @endif
                                         </div>
                                     </td>
                                 </tr>

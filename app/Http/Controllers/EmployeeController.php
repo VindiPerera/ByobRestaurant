@@ -8,12 +8,13 @@ use App\Models\Role;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 
 class EmployeeController extends Controller
 {
     public function index()
     {
-        $employees = Employee::with('user')->paginate(10);
+        $employees = Employee::with('user.role')->paginate(10);
         $modules = $this->currentUser()->role->modules()->get();
         return view('modules.employees-list', [
             'employees' => $employees,
@@ -23,7 +24,7 @@ class EmployeeController extends Controller
 
     public function create()
     {
-        $roles = Role::all();
+        $roles = $this->assignableRoles();
         $modules = $this->currentUser()->role->modules()->get();
         return view('modules.employees-create', [
             'roles' => $roles,
@@ -45,7 +46,7 @@ class EmployeeController extends Controller
             'hire_date' => 'nullable|date',
             'salary' => 'nullable|numeric|min:0',
             'status' => 'required|in:active,inactive',
-            'role_id' => 'required|exists:roles,id',
+            'role_id' => ['required', Rule::in($this->assignableRoles()->modelKeys())],
         ]);
 
         DB::transaction(function () use ($validated) {
@@ -79,7 +80,9 @@ class EmployeeController extends Controller
 
     public function edit(Employee $employee)
     {
-        $roles = Role::all();
+        $this->authorizeManage($employee);
+
+        $roles = $this->assignableRoles($employee->user);
         $modules = $this->currentUser()->role->modules()->get();
         return view('modules.employees-edit', [
             'employee' => $employee->load('user'),
@@ -90,6 +93,15 @@ class EmployeeController extends Controller
 
     public function update(Request $request, Employee $employee)
     {
+        $this->authorizeManage($employee);
+
+        $isSelf = $employee->user->is($this->currentUser());
+
+        // Update the signed-in instance so changing your own password keeps you logged in.
+        if ($isSelf) {
+            $employee->setRelation('user', $this->currentUser());
+        }
+
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email,' . $employee->user_id,
@@ -101,8 +113,8 @@ class EmployeeController extends Controller
             'postal_code' => 'nullable|string|max:20',
             'hire_date' => 'nullable|date',
             'salary' => 'nullable|numeric|min:0',
-            'status' => 'required|in:active,inactive',
-            'role_id' => 'required|exists:roles,id',
+            'status' => ['required', Rule::in($isSelf ? ['active'] : ['active', 'inactive'])],
+            'role_id' => ['required', Rule::in($this->assignableRoles($employee->user)->modelKeys())],
         ]);
 
         DB::transaction(function () use ($validated, $employee) {
@@ -135,7 +147,41 @@ class EmployeeController extends Controller
 
     public function destroy(Employee $employee)
     {
-        $employee->delete();
-        return redirect()->route('employees.index')->with('success', 'Employee deleted successfully');
+        $this->authorizeManage($employee);
+
+        $user = $employee->user;
+
+        if ($user->is($this->currentUser())) {
+            return redirect()->route('employees.index')->with('error', 'You cannot delete your own account.');
+        }
+
+        if ($user->hasActivity()) {
+            return redirect()->route('employees.index')->with('error', $user->name . ' has orders, shifts or stock records, so the account cannot be deleted. Set it to Inactive instead.');
+        }
+
+        // The employee record is removed by the database cascade.
+        $user->delete();
+
+        return redirect()->route('employees.index')->with('success', 'User deleted successfully');
+    }
+
+    private function authorizeManage(Employee $employee): void
+    {
+        abort_unless($this->currentUser()->canManage($employee->user), 403);
+    }
+
+    /**
+     * Roles the signed-in user may give to an account.
+     * Your own role is fixed, and only admins may grant Admin.
+     */
+    private function assignableRoles(?User $target = null)
+    {
+        $actor = $this->currentUser();
+
+        if ($target && $target->is($actor)) {
+            return Role::whereKey($actor->role_id)->get();
+        }
+
+        return $actor->isAdmin() ? Role::all() : Role::where('name', '!=', 'Admin')->get();
     }
 }

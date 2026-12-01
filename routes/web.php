@@ -58,11 +58,11 @@ Route::middleware('auth')->group(function () {
     Route::get('/inventory', [ProductController::class, 'index'])->name('inventory.index');
     Route::get('/inventory/dashboard', [ProductController::class, 'dashboard'])->name('inventory.dashboard');
 
-    // Employee CRUD routes
-    Route::resource('employees', EmployeeController::class);
-
-    // User password update
-    Route::post('/users/{user}/update-password', [UserController::class, 'updatePassword']);
+    // User management (only for roles assigned the Employee Management module)
+    Route::middleware('module:employees.index')->group(function () {
+        Route::resource('employees', EmployeeController::class);
+        Route::post('/users/{user}/update-password', [UserController::class, 'updatePassword']);
+    });
 
     // Wastage CRUD routes
     Route::resource('wastages', WastageController::class);

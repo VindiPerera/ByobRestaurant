@@ -48,6 +48,29 @@ class User extends Authenticatable
         ];
     }
 
+    public function isAdmin(): bool
+    {
+        return $this->role?->name === 'Admin';
+    }
+
+    /**
+     * Only admins may change admin accounts.
+     */
+    public function canManage(User $target): bool
+    {
+        return $this->isAdmin() || ! $target->isAdmin();
+    }
+
+    /**
+     * Records that must keep pointing at this user.
+     */
+    public function hasActivity(): bool
+    {
+        return $this->shifts()->exists()
+            || Order::where('user_id', $this->id)->exists()
+            || StockMovement::where('user_id', $this->id)->exists();
+    }
+
     public function role()
     {
         return $this->belongsTo(\App\Models\Role::class);

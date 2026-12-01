@@ -1069,7 +1069,7 @@ class PosController extends Controller
                     'table_id' => $table->id,
                     'customer_name' => $validated['customer_name'],
                     'customer_phone' => $validated['customer_phone'],
-                    'user_id' => auth()->check() ? auth()->id() : 1,
+                    'user_id' => auth()->id() ?? \App\Models\User::orderBy('id')->value('id'),
                     'order_type' => 'dine_in',
                     'source' => 'qr',
                     'status' => 'pending',

@@ -21,7 +21,9 @@ class LoginController extends Controller
             'password' => 'required|string|min:6',
         ]);
 
-        if (Auth::attempt($validated, $request->boolean('remember'))) {
+        if (Auth::attempt($validated + ['status' => 'active'], $request->boolean('remember'))) {
+            $request->session()->regenerate();
+
             return redirect()->intended(route('dashboard'));
         }
 

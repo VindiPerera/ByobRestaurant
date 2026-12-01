@@ -18,8 +18,8 @@ class UserSeeder extends Seeder
         DB::table('users')->insert([
             [
                 'name' => 'Admin User',
-                'email' => 'admin@restaurant.local',
-                'password' => Hash::make('password'),
+                'email' => 'admin@suasa.com',
+                'password' => Hash::make('suasa@123'),
                 'role_id' => $adminRoleId,
                 'status' => 'active',
                 'created_at' => now(),

@@ -80,7 +80,9 @@
                             <select name="status" id="status" required
                                 class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent {{ $errors->has('status') ? 'border-red-600' : '' }}">
                                 <option value="active" {{ old('status', $employee->user->status) === 'active' ? 'selected' : '' }}>Active</option>
-                                <option value="inactive" {{ old('status', $employee->user->status) === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                                @unless($employee->user->is(auth()->user()))
+                                    <option value="inactive" {{ old('status', $employee->user->status) === 'inactive' ? 'selected' : '' }}>Inactive</option>
+                                @endunless
                             </select>
                             @error('status')
                                 <p class="text-red-600 text-sm mt-2">{{ $message }}</p>
