@@ -41,22 +41,32 @@ Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     // QR Menu Management (Admin)
-    Route::get('/qr-menu/admin', function () {
-        $modules = Auth::user()->role->modules()->get();
-        return view('qr-menu.qr-admin', ['modules' => $modules]);
-    })->name('qr.admin');
+    Route::middleware('module:settings.index')->group(function () {
+        Route::get('/qr-menu/admin', function () {
+            $modules = Auth::user()->role->modules()->get();
+            return view('qr-menu.qr-admin', ['modules' => $modules]);
+        })->name('qr.admin');
+    });
 
     // Customer CRUD routes
-    Route::get('/customers/search', [CustomerController::class, 'search'])->name('customers.search');
-    Route::resource('customers', CustomerController::class);
+    // The POS only needs to search customers; managing them needs the module.
+    Route::get('/customers/search', [CustomerController::class, 'search'])
+        ->middleware('module:customers.index,pos.index')->name('customers.search');
+    Route::middleware('module:customers.index')->group(function () {
+        Route::resource('customers', CustomerController::class);
+    });
 
     // Category CRUD routes
-    Route::resource('categories', CategoryController::class)->except(['show']);
+    Route::middleware('module:categories.index')->group(function () {
+        Route::resource('categories', CategoryController::class)->except(['show']);
+    });
 
     // Product (Inventory) CRUD routes
-    Route::resource('products', ProductController::class);
-    Route::get('/inventory', [ProductController::class, 'index'])->name('inventory.index');
-    Route::get('/inventory/dashboard', [ProductController::class, 'dashboard'])->name('inventory.dashboard');
+    Route::middleware('module:inventory.index')->group(function () {
+        Route::resource('products', ProductController::class);
+        Route::get('/inventory', [ProductController::class, 'index'])->name('inventory.index');
+        Route::get('/inventory/dashboard', [ProductController::class, 'dashboard'])->name('inventory.dashboard');
+    });
 
     // User management (only for roles assigned the Employee Management module)
     Route::middleware('module:employees.index')->group(function () {
@@ -65,82 +75,104 @@ Route::middleware('auth')->group(function () {
     });
 
     // Wastage CRUD routes
-    Route::resource('wastages', WastageController::class);
-    Route::get('/wastage', function () {
-        return app(WastageController::class)->index();
-    })->name('wastage.index');
+    Route::middleware('module:wastage.index')->group(function () {
+        Route::resource('wastages', WastageController::class);
+        Route::get('/wastage', function () {
+            return app(WastageController::class)->index();
+        })->name('wastage.index');
+    });
 
-    // Placeholder routes for other modules
-    Route::resource('suppliers', SupplierController::class)->except(['show']);
+    // Supplier routes
+    Route::middleware('module:suppliers.index')->group(function () {
+        Route::resource('suppliers', SupplierController::class)->except(['show']);
+    });
 
     // Shift & Till Management routes
-    Route::get('/shifts', [ShiftController::class, 'index'])->name('shifts.index');
-    Route::post('/shifts/start', [ShiftController::class, 'startShift'])->name('shifts.start');
-    Route::post('/shifts/close', [ShiftController::class, 'closeShift'])->name('shifts.close');
-    Route::get('/shifts/active', [ShiftController::class, 'getActiveShift'])->name('shifts.active');
-    Route::get('/shifts/{shift}', [ShiftController::class, 'getShiftDetails'])->name('shifts.details');
-    Route::get('/shifts/{shift}/category-sales', [ShiftController::class, 'categorySales'])->name('shifts.category_sales');
-    Route::post('/shifts/{shift}/transaction', [ShiftController::class, 'recordTransaction'])->name('shifts.transaction');
+    Route::middleware('module:shifts.index')->group(function () {
+        Route::get('/shifts', [ShiftController::class, 'index'])->name('shifts.index');
+        Route::post('/shifts/start', [ShiftController::class, 'startShift'])->name('shifts.start');
+        Route::post('/shifts/close', [ShiftController::class, 'closeShift'])->name('shifts.close');
+        Route::get('/shifts/active', [ShiftController::class, 'getActiveShift'])->name('shifts.active');
+        Route::get('/shifts/{shift}', [ShiftController::class, 'getShiftDetails'])->name('shifts.details');
+        Route::get('/shifts/{shift}/category-sales', [ShiftController::class, 'categorySales'])->name('shifts.category_sales');
+        Route::post('/shifts/{shift}/transaction', [ShiftController::class, 'recordTransaction'])->name('shifts.transaction');
+    });
 
     // POS routes
-    Route::get('/pos', [PosController::class, 'index'])->name('pos.index');
-    Route::post('/pos/order', [PosController::class, 'createOrder'])->name('pos.order.create');
-    Route::get('/pos/order/{order}', [PosController::class, 'getOrder'])->name('pos.order.show');
-    Route::post('/pos/order/{order}/item', [PosController::class, 'addItem'])->name('pos.item.add');
-    Route::delete('/pos/order/{order}/item/{item}', [PosController::class, 'removeItem'])->name('pos.item.remove');
-    Route::put('/pos/order/{order}/item/{item}', [PosController::class, 'updateItem'])->name('pos.item.update');
-    Route::post('/pos/order/{order}/hold', [PosController::class, 'holdOrder'])->name('pos.order.hold');
-    Route::post('/pos/order/{order}/complete', [PosController::class, 'completeOrder'])->name('pos.order.complete');
-    Route::post('/pos/order/{order}/kot', [PosController::class, 'printKot'])->name('pos.order.kot');
-    Route::post('/pos/order/{order}/customer', [PosController::class, 'updateCustomer'])->name('pos.order.customer');
-    Route::post('/pos/order/{order}/waiter-bill', [PosController::class, 'printWaiterBill'])->name('pos.order.waiter_bill');
-    Route::post('/pos/order/{order}/live-bill', [PosController::class, 'toggleLiveBill'])->name('pos.order.live_bill');
-    Route::post('/pos/order/{order}/close-table', [PosController::class, 'closeTable'])->name('pos.order.close_table');
-    Route::get('/pos/table/{table}/orders', [PosController::class, 'getTableOrders'])->name('pos.table.orders');
-    Route::get('/pos/tables', [PosController::class, 'getTables'])->name('pos.tables');
-    Route::get('/pos/products', [PosController::class, 'getProducts'])->name('pos.products');
-    Route::get('/pos/held-orders', [PosController::class, 'getHeldOrders'])->name('pos.held');
-    Route::post('/pos/order/{order}/pay', [PosController::class, 'payOrder'])->name('pos.order.pay');
+    Route::middleware('module:pos.index')->group(function () {
+        Route::get('/pos', [PosController::class, 'index'])->name('pos.index');
+        Route::post('/pos/order', [PosController::class, 'createOrder'])->name('pos.order.create');
+        Route::get('/pos/order/{order}', [PosController::class, 'getOrder'])->name('pos.order.show');
+        Route::post('/pos/order/{order}/item', [PosController::class, 'addItem'])->name('pos.item.add');
+        Route::delete('/pos/order/{order}/item/{item}', [PosController::class, 'removeItem'])->name('pos.item.remove');
+        Route::put('/pos/order/{order}/item/{item}', [PosController::class, 'updateItem'])->name('pos.item.update');
+        Route::post('/pos/order/{order}/hold', [PosController::class, 'holdOrder'])->name('pos.order.hold');
+        Route::post('/pos/order/{order}/complete', [PosController::class, 'completeOrder'])->name('pos.order.complete');
+        Route::post('/pos/order/{order}/kot', [PosController::class, 'printKot'])->name('pos.order.kot');
+        Route::post('/pos/order/{order}/customer', [PosController::class, 'updateCustomer'])->name('pos.order.customer');
+        Route::post('/pos/order/{order}/waiter-bill', [PosController::class, 'printWaiterBill'])->name('pos.order.waiter_bill');
+        Route::post('/pos/order/{order}/live-bill', [PosController::class, 'toggleLiveBill'])->name('pos.order.live_bill');
+        Route::post('/pos/order/{order}/close-table', [PosController::class, 'closeTable'])->name('pos.order.close_table');
+        Route::get('/pos/table/{table}/orders', [PosController::class, 'getTableOrders'])->name('pos.table.orders');
+        Route::get('/pos/tables', [PosController::class, 'getTables'])->name('pos.tables');
+        Route::get('/pos/products', [PosController::class, 'getProducts'])->name('pos.products');
+        Route::get('/pos/held-orders', [PosController::class, 'getHeldOrders'])->name('pos.held');
+        Route::post('/pos/order/{order}/pay', [PosController::class, 'payOrder'])->name('pos.order.pay');
+    });
 
     // QR order notifications
-    Route::get('/pos/qr-orders/notifications', [PosController::class, 'getQrOrderNotifications'])->name('pos.qr_orders.notifications');
-    Route::post('/pos/qr-orders/{order}/seen', [PosController::class, 'markQrOrderSeen'])->name('pos.qr_orders.seen');
-    Route::post('/pos/qr-orders/seen-all', [PosController::class, 'markAllQrOrdersSeen'])->name('pos.qr_orders.seen_all');
+    Route::middleware('module:pos.index')->group(function () {
+        Route::get('/pos/qr-orders/notifications', [PosController::class, 'getQrOrderNotifications'])->name('pos.qr_orders.notifications');
+        Route::post('/pos/qr-orders/{order}/seen', [PosController::class, 'markQrOrderSeen'])->name('pos.qr_orders.seen');
+        Route::post('/pos/qr-orders/seen-all', [PosController::class, 'markAllQrOrdersSeen'])->name('pos.qr_orders.seen_all');
+    });
 
     // QR Code routes
-    Route::get('/pos/table/{table}/qr-code', [PosController::class, 'generateTableQrCode'])->name('pos.table.qr');
-    Route::post('/pos/scan-qr', [PosController::class, 'scanTableQr'])->name('pos.scan.qr');
-    Route::get('/pos/qr-codes/all', [PosController::class, 'getAllTableQrCodes'])->name('pos.qr.all');
-    Route::get('/pos/qr-codes/print', [PosController::class, 'tableQrCodesPrint'])->name('pos.qr.print');
-    Route::get('/settings/table-qr-codes', [PosController::class, 'tableQrCodesSettings'])->name('settings.table.qr');
-    Route::get('/settings/table/{tableId}/qr-download', [PosController::class, 'downloadTableQrCode'])->name('settings.table.qr.download');
+    Route::middleware('module:pos.index,settings.index')->group(function () {
+        Route::get('/pos/table/{table}/qr-code', [PosController::class, 'generateTableQrCode'])->name('pos.table.qr');
+        Route::post('/pos/scan-qr', [PosController::class, 'scanTableQr'])->name('pos.scan.qr');
+        Route::get('/pos/qr-codes/all', [PosController::class, 'getAllTableQrCodes'])->name('pos.qr.all');
+        Route::get('/pos/qr-codes/print', [PosController::class, 'tableQrCodesPrint'])->name('pos.qr.print');
+        Route::get('/settings/table-qr-codes', [PosController::class, 'tableQrCodesSettings'])->name('settings.table.qr');
+        Route::get('/settings/table/{tableId}/qr-download', [PosController::class, 'downloadTableQrCode'])->name('settings.table.qr.download');
+    });
 
     // Order & KOT History routes
-    Route::get('/order-history', [PosController::class, 'orderHistory'])->name('order.history');
-    Route::get('/api/order-history', [PosController::class, 'getOrderHistory'])->name('api.order.history');
-    Route::get('/kot-history', [PosController::class, 'kotHistory'])->name('kot.history');
-    Route::get('/api/kot-history', [PosController::class, 'getKotHistory'])->name('api.kot.history');
-    Route::get('/pos/order/{order}/receipt/reprint', [PosController::class, 'reprintReceipt'])->name('pos.receipt.reprint');
-    Route::get('/pos/order/{order}/kot/reprint', [PosController::class, 'reprintKot'])->name('pos.kot.reprint');
+    Route::middleware('module:pos.index,reports.index')->group(function () {
+        Route::get('/order-history', [PosController::class, 'orderHistory'])->name('order.history');
+        Route::get('/api/order-history', [PosController::class, 'getOrderHistory'])->name('api.order.history');
+        Route::get('/kot-history', [PosController::class, 'kotHistory'])->name('kot.history');
+        Route::get('/api/kot-history', [PosController::class, 'getKotHistory'])->name('api.kot.history');
+        Route::get('/pos/order/{order}/receipt/reprint', [PosController::class, 'reprintReceipt'])->name('pos.receipt.reprint');
+        Route::get('/pos/order/{order}/kot/reprint', [PosController::class, 'reprintKot'])->name('pos.kot.reprint');
+    });
 
     // Stock adjustments
-    Route::get('/inventory/adjustments', [StockAdjustmentController::class, 'index'])->name('stock.adjustments.index');
-    Route::get('/inventory/adjustments/create', [StockAdjustmentController::class, 'create'])->name('stock.adjustments.create');
-    Route::post('/inventory/adjustments', [StockAdjustmentController::class, 'store'])->name('stock.adjustments.store');
+    Route::middleware('module:inventory.index')->group(function () {
+        Route::get('/inventory/adjustments', [StockAdjustmentController::class, 'index'])->name('stock.adjustments.index');
+        Route::get('/inventory/adjustments/create', [StockAdjustmentController::class, 'create'])->name('stock.adjustments.create');
+        Route::post('/inventory/adjustments', [StockAdjustmentController::class, 'store'])->name('stock.adjustments.store');
+    });
 
-    Route::get('/reports', [ReportsController::class, 'index'])->name('reports.index');
-    Route::get('/reports/sales', [ReportsController::class, 'salesReport'])->name('reports.sales');
-    Route::get('/reports/export/sales-pdf', [ReportsController::class, 'exportSalesPdf'])->name('reports.export.sales');
-    Route::get('/reports/export/sales-range-pdf', [ReportsController::class, 'exportSalesRangePdf'])->name('reports.export.sales.range');
-    Route::get('/reports/payment-breakdown', [ReportsController::class, 'paymentBreakdownJson'])->name('reports.payment.breakdown');
-    Route::get('/reports/top-products', [ReportsController::class, 'topProductsJson'])->name('reports.top_products');
-    Route::get('/reports/category-sales', [ReportsController::class, 'categorySalesJson'])->name('reports.category_sales');
-    Route::get('/reports/export/products-pdf', [ReportsController::class, 'exportProductsPdf'])->name('reports.export.products');
-    Route::get('/reports/export/combined-pdf', [ReportsController::class, 'exportCombinedPdf'])->name('reports.export.combined');
-    Route::get('/reports/export/monthly-sales-pdf', [ReportsController::class, 'exportMonthlySalesPdf'])->name('reports.export.monthly_sales');
+    // Reports
+    Route::middleware('module:reports.index')->group(function () {
+        Route::get('/reports', [ReportsController::class, 'index'])->name('reports.index');
+        Route::get('/reports/sales', [ReportsController::class, 'salesReport'])->name('reports.sales');
+        Route::get('/reports/export/sales-pdf', [ReportsController::class, 'exportSalesPdf'])->name('reports.export.sales');
+        Route::get('/reports/export/sales-range-pdf', [ReportsController::class, 'exportSalesRangePdf'])->name('reports.export.sales.range');
+        Route::get('/reports/payment-breakdown', [ReportsController::class, 'paymentBreakdownJson'])->name('reports.payment.breakdown');
+        Route::get('/reports/top-products', [ReportsController::class, 'topProductsJson'])->name('reports.top_products');
+        Route::get('/reports/category-sales', [ReportsController::class, 'categorySalesJson'])->name('reports.category_sales');
+        Route::get('/reports/export/products-pdf', [ReportsController::class, 'exportProductsPdf'])->name('reports.export.products');
+        Route::get('/reports/export/combined-pdf', [ReportsController::class, 'exportCombinedPdf'])->name('reports.export.combined');
+        Route::get('/reports/export/monthly-sales-pdf', [ReportsController::class, 'exportMonthlySalesPdf'])->name('reports.export.monthly_sales');
+    });
 
-    Route::get('/settings', function () {
-        $modules = auth()->user()->role->modules()->get();
-        return view('modules.settings', ['modules' => $modules]);
-    })->name('settings.index');
+    // Settings
+    Route::middleware('module:settings.index')->group(function () {
+        Route::get('/settings', function () {
+            $modules = auth()->user()->role->modules()->get();
+            return view('modules.settings', ['modules' => $modules]);
+        })->name('settings.index');
+    });
 });

@@ -106,6 +106,7 @@
                 </div>
             </div>
 
+            @if($user->hasModule('reports.index'))
             <!-- Stats — 6 cards -->
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
                 <!-- Total Sales -->
@@ -181,8 +182,7 @@
                     </div>
                 </div>
             </div>
-
-            
+            @endif
 
             <!-- Modules -->
             <div>
@@ -213,6 +213,7 @@
                     </div>
                 @endif
             </div>
+            @if($user->hasModule('pos.index', 'reports.index'))
             <!-- History Cards -->
             <div class="mb-8">
                 <div class="flex items-center justify-between mb-5">
@@ -244,6 +245,7 @@
                     </a>
                 </div>
             </div>
+            @endif
 
             <!-- Mobile quick access -->
             <div class="lg:hidden mt-8 pb-8">

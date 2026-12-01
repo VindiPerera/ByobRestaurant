@@ -9,13 +9,11 @@ use Symfony\Component\HttpFoundation\Response;
 class EnsureModuleAccess
 {
     /**
-     * Allow the request only if the user's role is assigned the given module.
+     * Allow the request only if the user's role is assigned one of the given modules.
      */
-    public function handle(Request $request, Closure $next, string $moduleRoute): Response
+    public function handle(Request $request, Closure $next, string ...$moduleRoutes): Response
     {
-        $role = $request->user()?->role;
-
-        abort_unless($role && $role->modules()->where('route', $moduleRoute)->exists(), 403);
+        abort_unless($request->user()?->hasModule(...$moduleRoutes), 403);
 
         return $next($request);
     }

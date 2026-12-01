@@ -48,6 +48,14 @@ class User extends Authenticatable
         ];
     }
 
+    /**
+     * Whether the user's role is assigned any of these modules (by route name).
+     */
+    public function hasModule(string ...$routes): bool
+    {
+        return (bool) $this->role?->modules()->whereIn('route', $routes)->exists();
+    }
+
     public function isAdmin(): bool
     {
         return $this->role?->name === 'Admin';

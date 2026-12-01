@@ -124,7 +124,7 @@ class ModuleSeeder extends Seeder
                 ]);
             }
 
-            if ($module->id === $posModuleId) {
+            if ($module->id === $posModuleId || $module->route === 'shifts.index') {
                 DB::table('role_module')->insertOrIgnore([
                     'role_id' => $cashierId,
                     'module_id' => $module->id,

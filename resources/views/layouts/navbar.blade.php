@@ -15,6 +15,7 @@
 
             <div class="nav-divider hidden sm:block"></div>
 
+            @if(auth()->user()->hasModule('pos.index'))
             <!-- QR order notifications -->
             <div style="position:relative;">
                 <button type="button" id="qrOrderBell" class="nav-bell" onclick="toggleQrOrderDropdown()" title="Orders placed via QR">
@@ -38,7 +39,9 @@
                     </div>
                 </div>
             </div>
+            @endif
 
+            @if(auth()->user()->hasModule('inventory.index'))
             <!-- Low stock bell -->
             <a href="{{ route('inventory.dashboard') }}" class="nav-bell" title="{{ $lowStockCount > 0 ? $lowStockCount . ' low stock alert(s)' : 'Inventory' }}">
                 <i class="fas fa-bell" style="font-size:16px; color:{{ $lowStockCount > 0 ? '#f59e0b' : '#64748b' }};"></i>
@@ -46,6 +49,7 @@
                     <span class="nav-bell-badge">{{ $lowStockCount > 99 ? '99+' : $lowStockCount }}</span>
                 @endif
             </a>
+            @endif
 
             <!-- Dark mode toggle -->
             <button type="button" class="dm-toggle" onclick="toggleDarkMode()" title="Toggle dark mode">
@@ -75,9 +79,11 @@
                     <a href="{{ route('dashboard') }}">
                         <i class="fas fa-gauge-high" style="width:16px;"></i> Dashboard
                     </a>
+                    @if(auth()->user()->hasModule('settings.index'))
                     <a href="{{ route('settings.index') }}">
                         <i class="fas fa-gear" style="width:16px;"></i> Settings
                     </a>
+                    @endif
                     <hr>
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
