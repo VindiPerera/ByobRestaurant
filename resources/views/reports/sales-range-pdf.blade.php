@@ -100,14 +100,18 @@
             @foreach($sales as $sale)
             @php
                 $pmMap = ['cash'=>'badge-cash','card'=>'badge-card','bank_transfer'=>'badge-bank','mixed'=>'badge-mixed'];
-                $bc = $pmMap[$sale->payment_method] ?? '';
+                $parts = $sale->paymentParts();
             @endphp
             <tr>
                 <td class="mono">{{ $sale->order_number }}</td>
                 <td>{{ $sale->table?->name ?? ($sale->table?->table_number ? 'T'.$sale->table->table_number : '—') }}</td>
                 <td>{{ $sale->customer_name ?? '—' }}</td>
                 <td class="text-center">
-                    <span class="badge {{ $bc }}">{{ ucfirst(str_replace('_', ' ', $sale->payment_method ?? '—')) }}</span>
+                    @forelse($parts as $part)
+                        <span class="badge {{ $pmMap[$part['method']] ?? '' }}">{{ \App\Models\Order::paymentMethodLabel($part['method']) }}@if(count($parts) > 1) {{ number_format($part['amount'], 2) }}@endif</span>
+                    @empty
+                        &mdash;
+                    @endforelse
                 </td>
                 <td class="text-right">LKR {{ number_format($sale->total, 2) }}</td>
                 <td class="text-right">{{ $sale->created_at->format('d M Y, H:i') }}</td>
