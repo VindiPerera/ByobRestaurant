@@ -8,6 +8,8 @@ class Shift extends Model
 {
     protected $fillable = [
         'user_id',
+        'opened_by',
+        'closed_by',
         'started_at',
         'ended_at',
         'opening_balance',
@@ -32,6 +34,16 @@ class Shift extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function openedBy()
+    {
+        return $this->belongsTo(User::class, 'opened_by');
+    }
+
+    public function closedBy()
+    {
+        return $this->belongsTo(User::class, 'closed_by');
     }
 
     public function details()

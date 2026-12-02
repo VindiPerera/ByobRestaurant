@@ -226,6 +226,18 @@
                     </p>
                 </div>
 
+                                @unless(auth()->user()->isAdmin())
+                <div class="border border-amber-300 bg-amber-50 rounded-lg p-4 space-y-3">
+                    <p class="text-sm font-semibold text-amber-900">
+                        <i class="fas fa-user-shield text-amber-600 mr-2"></i>Admin approval required to start the shift
+                    </p>
+                    <input type="email" name="admin_email" required autocomplete="off" placeholder="Admin email"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                    <input type="password" name="admin_password" required autocomplete="new-password" placeholder="Admin password"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                </div>
+                @endunless
+
                 <div class="flex gap-3 pt-4">
                     <button type="button" onclick="closeStartShiftModal()" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-900 font-semibold py-2 px-4 rounded-lg transition">
                         Cancel
@@ -291,6 +303,18 @@
                         class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent resize-none"
                         placeholder="Any discrepancies or notes..." rows="2"></textarea>
                 </div>
+
+                                @unless(auth()->user()->isAdmin())
+                <div class="border border-amber-300 bg-amber-50 rounded-lg p-4 space-y-3">
+                    <p class="text-sm font-semibold text-amber-900">
+                        <i class="fas fa-user-shield text-amber-600 mr-2"></i>Admin approval required to close the shift
+                    </p>
+                    <input type="email" name="admin_email" required autocomplete="off" placeholder="Admin email"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent">
+                    <input type="password" name="admin_password" required autocomplete="new-password" placeholder="Admin password"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent">
+                </div>
+                @endunless
 
                 <div class="flex gap-3 pt-4">
                     <button type="button" onclick="closeCloseShiftModal()" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-900 font-semibold py-2 px-4 rounded-lg transition">
@@ -610,6 +634,12 @@
             const payload = {
                 opening_balance: openingBalanceVal !== '' ? parseFloat(openingBalanceVal) : null,
             };
+            const adminEmail = this.querySelector('[name="admin_email"]');
+            const adminPassword = this.querySelector('[name="admin_password"]');
+            if (adminEmail) {
+                payload.admin_email = adminEmail.value;
+                payload.admin_password = adminPassword.value;
+            }
 
             fetch('{{ route("shifts.start") }}', {
                 method: 'POST',
@@ -628,6 +658,7 @@
                     window.location.href = '{{ route("pos.index") }}';
                 } else {
                     alert(data.message || 'Failed to start shift. Please try again.');
+                    if (adminPassword) adminPassword.value = '';
                     submitBtn.disabled = false;
                     submitBtn.textContent = originalText;
                 }
@@ -644,11 +675,14 @@
             e.preventDefault();
             const formData = new FormData(this);
 
+            const form = this;
+
             fetch('{{ route("shifts.close") }}', {
                 method: 'POST',
                 headers: {
                     'X-CSRF-TOKEN': document.querySelector('input[name="_token"]').value,
                     'Content-Type': 'application/json',
+                    'Accept': 'application/json',
                 },
                 body: JSON.stringify(Object.fromEntries(formData))
             })
@@ -660,10 +694,15 @@
                     document.getElementById('closeShiftForm').reset();
                     window.location.reload();
                 } else {
-                    alert(data.message);
+                    alert(data.message || 'Failed to close shift. Please try again.');
+                    const adminPassword = form.querySelector('[name="admin_password"]');
+                    if (adminPassword) adminPassword.value = '';
                 }
             })
-            .catch(error => console.error('Error:', error));
+            .catch(error => {
+                console.error('Error:', error);
+                alert('Failed to close shift. Please check your connection and try again.');
+            });
         });
 
         // Auto-update active shift stats every 10 seconds

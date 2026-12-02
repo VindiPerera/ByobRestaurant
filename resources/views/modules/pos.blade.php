@@ -668,6 +668,39 @@
     </div>
 </div>
 
+<!-- Admin approval to void items already sent to the kitchen -->
+<div id="voidApprovalModal" class="modal-overlay">
+    <div class="modal-box" style="max-width: 400px;">
+        <form id="voidApprovalForm" onsubmit="submitVoidApproval(event)" autocomplete="off">
+            <div style="text-align: center; margin-bottom: 16px;">
+                <div style="font-size: 40px; margin-bottom: 8px;">
+                    <i class="fas fa-user-shield" style="color: #d97706;"></i>
+                </div>
+                <h2 style="font-size: 18px; font-weight: 800; color: #0f172a; margin: 0 0 6px;">Admin Approval Required</h2>
+                <p style="font-size: 13px; color: #64748b; margin: 0;">This item was already sent to the kitchen (KOT). An admin must approve the void.</p>
+            </div>
+            <div id="voidDescription" style="background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 8px; padding: 10px 12px; font-size: 13px; font-weight: 700; margin-bottom: 14px;"></div>
+            <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px;">
+                <input type="email" id="voidAdminEmail" placeholder="Admin email" required autocomplete="off"
+                    style="width: 100%; padding: 10px 12px; border: 1.5px solid #e2e8f0; border-radius: 8px; font-size: 14px; outline: none;">
+                <input type="password" id="voidAdminPassword" placeholder="Admin password" required autocomplete="new-password"
+                    style="width: 100%; padding: 10px 12px; border: 1.5px solid #e2e8f0; border-radius: 8px; font-size: 14px; outline: none;">
+                <input type="text" id="voidReason" placeholder="Reason (optional), e.g. customer cancelled" maxlength="255"
+                    style="width: 100%; padding: 10px 12px; border: 1.5px solid #e2e8f0; border-radius: 8px; font-size: 14px; outline: none;">
+            </div>
+            <p id="voidError" style="color: #dc2626; font-size: 12px; font-weight: 700; min-height: 16px; margin: 0 0 10px;"></p>
+            <div style="display: flex; gap: 8px;">
+                <button type="button" onclick="cancelVoidApproval()" style="flex: 1; padding: 10px; border: 2px solid #e2e8f0; border-radius: 8px; background: #fff; color: #374151; font-weight: 700; cursor: pointer;">
+                    Cancel
+                </button>
+                <button type="submit" id="voidApproveBtn" style="flex: 1; padding: 10px; border: none; border-radius: 8px; background: #dc2626; color: #fff; font-weight: 700; cursor: pointer;">
+                    <i class="fas fa-ban" style="margin-right: 6px;"></i> Approve Void
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- ══════════════════════════════════════════════════
      MODAL: QR Code Scanner
 ══════════════════════════════════════════════════ -->
@@ -1317,19 +1350,29 @@
         const item = currentOrder.items.find(function(i) { return i.id === itemId; });
         if (!item || item.quantity <= 1) return;
 
-        qtyLock[itemId] = true;
-        if (stockCache.hasOwnProperty(item.product_id)) stockCache[item.product_id]++;
-        item.quantity--;
-        item.subtotal = item.unit_price * item.quantity * (1 - (item.discount_percent || 0) / 100);
+        await reduceQty(item, item.quantity - 1);
+    }
+
+    // Lowering a quantity is saved before the bill changes, because going below
+    // what the kitchen already received needs admin approval.
+    async function reduceQty(item, newQty) {
+        qtyLock[item.id] = true;
+        const ok = await changeWithVoidApproval(
+            'PUT',
+            '{{ route("pos.item.update", [":id", ":item"]) }}'.replace(':id', currentOrder.id).replace(':item', item.id),
+            { quantity: newQty, discount_percent: item.discount_percent || 0 },
+            item.product_name + ': reduce from ' + item.quantity + ' to ' + newQty
+        );
+        delete qtyLock[item.id];
+
+        if (!ok) { renderBill(); return; }
+
+        if (stockCache.hasOwnProperty(item.product_id)) stockCache[item.product_id] += item.quantity - newQty;
+        item.quantity = newQty;
+        item.subtotal = item.unit_price * newQty * (1 - (item.discount_percent || 0) / 100);
         recalcOrderTotals();
         renderBill();
         renderProducts();
-        fetch('{{ route("pos.item.update", [":id", ":item"]) }}'.replace(':id', currentOrder.id).replace(':item', itemId), {
-            method: 'PUT',
-            headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Content-Type': 'application/json' },
-            body: JSON.stringify({ quantity: item.quantity, discount_percent: item.discount_percent || 0 })
-        }).catch(function() { toast('Failed to update quantity', 'error'); });
-        delete qtyLock[itemId];
     }
 
     async function setQty(itemId, rawValue) {
@@ -1338,6 +1381,10 @@
         if (!item) return;
 
         let newQty = Math.max(1, parseInt(rawValue) || 1);
+        if (newQty < item.quantity) {
+            await reduceQty(item, newQty);
+            return;
+        }
         const diff = newQty - item.quantity;
 
         // Enforce stock cap when increasing
@@ -1421,18 +1468,106 @@
     }
 
     async function removeItem(itemId) {
+        if (qtyLock[itemId]) return;
         const removedItem = currentOrder.items.find(function(i) { return i.id === itemId; });
-        if (removedItem && stockCache.hasOwnProperty(removedItem.product_id)) {
+        if (!removedItem) return;
+
+        qtyLock[itemId] = true;
+        const ok = await changeWithVoidApproval(
+            'DELETE',
+            '{{ route("pos.item.remove", [":id", ":item"]) }}'.replace(':id', currentOrder.id).replace(':item', itemId),
+            {},
+            'Remove ' + removedItem.quantity + ' × ' + removedItem.product_name
+        );
+        delete qtyLock[itemId];
+        if (!ok) return;
+
+        if (stockCache.hasOwnProperty(removedItem.product_id)) {
             stockCache[removedItem.product_id] += removedItem.quantity;
         }
         currentOrder.items = currentOrder.items.filter(function(i) { return i.id !== itemId; });
         recalcOrderTotals();
         renderBill();
         renderProducts();
-        fetch('{{ route("pos.item.remove", [":id", ":item"]) }}'.replace(':id', currentOrder.id).replace(':item', itemId), {
-            method: 'DELETE',
-            headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}' }
-        }).catch(function() { toast('Failed to remove item', 'error'); });
+    }
+
+    // ═══════════════════════════════════════════
+    // VOID APPROVAL (items already sent to the kitchen)
+    // ═══════════════════════════════════════════
+
+    let pendingVoid = null;
+
+    async function sendOrderChange(method, url, body) {
+        try {
+            const res = await fetch(url, {
+                method: method,
+                headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(body || {})
+            });
+            const data = await res.json().catch(function() { return {}; });
+            return { ok: res.ok && data.success !== false, data: data };
+        } catch (e) {
+            return { ok: false, data: { message: 'Network error. Please try again.' } };
+        }
+    }
+
+    // Saves an order change. If it voids items the kitchen already has and the
+    // user is not an admin, the server refuses until an admin approves it here.
+    // Resolves to true once the change is saved.
+    async function changeWithVoidApproval(method, url, body, description) {
+        const result = await sendOrderChange(method, url, body);
+        if (result.ok) return true;
+
+        if (!result.data.requires_admin_approval) {
+            toast(result.data.message || 'Failed to update the order', 'error');
+            return false;
+        }
+
+        return new Promise(function(resolve) {
+            pendingVoid = { method: method, url: url, body: body, resolve: resolve };
+            document.getElementById('voidApprovalForm').reset();
+            document.getElementById('voidDescription').textContent = description;
+            document.getElementById('voidError').textContent = '';
+            openModal('voidApprovalModal');
+            setTimeout(function() { document.getElementById('voidAdminEmail').focus(); }, 50);
+        });
+    }
+
+    function cancelVoidApproval() {
+        closeModal('voidApprovalModal');
+        if (pendingVoid) {
+            pendingVoid.resolve(false);
+            pendingVoid = null;
+        }
+    }
+
+    async function submitVoidApproval(event) {
+        event.preventDefault();
+        if (!pendingVoid) return;
+
+        const btn = document.getElementById('voidApproveBtn');
+        const passwordInput = document.getElementById('voidAdminPassword');
+        btn.disabled = true;
+
+        const result = await sendOrderChange(pendingVoid.method, pendingVoid.url, Object.assign({}, pendingVoid.body, {
+            admin_email: document.getElementById('voidAdminEmail').value,
+            admin_password: passwordInput.value,
+            void_reason: document.getElementById('voidReason').value
+        }));
+        btn.disabled = false;
+
+        if (result.ok) {
+            const done = pendingVoid;
+            pendingVoid = null;
+            closeModal('voidApprovalModal');
+            toast('Void approved', 'success');
+            done.resolve(true);
+            return;
+        }
+
+        document.getElementById('voidError').textContent = result.data.message || 'Could not approve the void.';
+        passwordInput.value = '';
+        passwordInput.focus();
     }
 
     function recalcOrderTotals() {
@@ -2170,21 +2305,15 @@
             if (!confirm('This order has items. Close anyway and discard all items?')) return;
         }
 
-        // Call backend to cancel the order and free the table
-        try {
-            const res = await fetch('{{ route("pos.order.close_table", ":id") }}'.replace(':id', currentOrder.id), {
-                method: 'POST',
-                headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}' }
-            });
-            if (!res.ok) {
-                toast('Failed to close table', 'error');
-                return;
-            }
-        } catch (e) {
-            console.error('Close order error:', e);
-            toast('Error closing table', 'error');
-            return;
-        }
+        // Call backend to cancel the order and free the table (needs admin
+        // approval if the kitchen already received some of the items)
+        const closed = await changeWithVoidApproval(
+            'POST',
+            '{{ route("pos.order.close_table", ":id") }}'.replace(':id', currentOrder.id),
+            {},
+            'Discard the whole order' + (currentTable ? ' for Table ' + currentTable.table_number : '')
+        );
+        if (!closed) return;
 
         // Restore stock cache for items being discarded
         if (currentOrder && currentOrder.items) {

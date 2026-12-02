@@ -6,11 +6,14 @@ use App\Models\Shift;
 use App\Models\ShiftTransaction;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Http\Controllers\Concerns\RequiresAdminApproval;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class ShiftController extends Controller
 {
+    use RequiresAdminApproval;
+
     public function index()
     {
         $shifts = Shift::where('user_id', auth()->id())
@@ -48,8 +51,11 @@ class ShiftController extends Controller
             ], 422);
         }
 
+        $admin = $this->approvingAdmin($request, 'start a shift');
+
         $shift = Shift::create([
             'user_id' => auth()->id(),
+            'opened_by' => $admin->id,
             'status' => 'active',
             'started_at' => now(),
             'opening_balance' => $validated['opening_balance'] ?? 0,
@@ -120,6 +126,8 @@ class ShiftController extends Controller
             ], 422);
         }
 
+        $admin = $this->approvingAdmin($request, 'close a shift');
+
         $openingBalance = $shift->opening_balance ?? 0;
 
         // Calculate total sales during shift
@@ -135,6 +143,7 @@ class ShiftController extends Controller
         // Update shift with closing details
         $shift->update([
             'status' => 'closed',
+            'closed_by' => $admin->id,
             'ended_at' => now(),
             'closing_balance' => $validated['actual_total'],
             'expected_total' => $expectedTotal,

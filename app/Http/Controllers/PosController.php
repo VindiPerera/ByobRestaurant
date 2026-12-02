@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\RequiresAdminApproval;
 use App\Models\Category;
+use App\Models\KotVoid;
 use App\Models\Product;
 use App\Models\RestaurantTable;
 use App\Models\Order;
@@ -14,6 +16,46 @@ use Illuminate\Support\Str;
 
 class PosController extends Controller
 {
+    use RequiresAdminApproval;
+
+    /**
+     * How many of this item's units have already been sent to the kitchen.
+     */
+    private function sentToKitchen(OrderItem $item): int
+    {
+        return min((int) $item->printed_qty, (int) $item->quantity);
+    }
+
+    /**
+     * Voiding units the kitchen already received needs an admin. Approves the
+     * void (asking for admin credentials if the user is not an admin) and logs it.
+     */
+    private function voidSentUnits(Request $request, Order $order, array $voids): void
+    {
+        $voids = array_filter($voids, fn ($void) => $void['quantity'] > 0);
+        if (! $voids) {
+            return;
+        }
+
+        $admin = $this->approvingAdmin($request, 'void items already sent to the kitchen');
+        $reason = trim((string) $request->input('void_reason')) ?: null;
+
+        foreach ($voids as ['item' => $item, 'quantity' => $quantity]) {
+            KotVoid::create([
+                'order_id' => $order->id,
+                'order_item_id' => $item->id,
+                'product_id' => $item->product_id,
+                'product_name' => $item->product_name,
+                'quantity' => $quantity,
+                'unit_price' => $item->unit_price,
+                'amount' => round($item->unit_price * $quantity * (1 - ($item->discount_percent ?? 0) / 100), 2),
+                'reason' => $reason ? mb_substr($reason, 0, 255) : null,
+                'voided_by' => auth()->id(),
+                'approved_by' => $admin->id,
+            ]);
+        }
+    }
+
     public function index()
     {
         $tables = RestaurantTable::all()->load('activeOrder.items');
@@ -224,6 +266,12 @@ class PosController extends Controller
 
     public function removeItem(Request $request, Order $order, OrderItem $item)
     {
+        abort_unless((int) $item->order_id === (int) $order->id, 404);
+
+        $this->voidSentUnits($request, $order, [
+            ['item' => $item, 'quantity' => $this->sentToKitchen($item)],
+        ]);
+
         Product::where('id', $item->product_id)
             ->where('is_unlimited_stock', false)
             ->increment('quantity', $item->quantity);
@@ -242,6 +290,14 @@ class PosController extends Controller
             'discount_percent' => 'nullable|numeric|min:0|max:100',
         ]);
 
+        abort_unless((int) $item->order_id === (int) $order->id, 404);
+
+        // Going below what the kitchen already received voids the difference.
+        $sent = $this->sentToKitchen($item);
+        $this->voidSentUnits($request, $order, [
+            ['item' => $item, 'quantity' => $sent - $validated['quantity']],
+        ]);
+
         $diff = $validated['quantity'] - $item->quantity;
         if ($diff > 0) {
             Product::where('id', $item->product_id)
@@ -258,6 +314,8 @@ class PosController extends Controller
 
         $item->update([
             'quantity' => $validated['quantity'],
+            // Voided units no longer count as sent, so re-adding them prints a new KOT.
+            'printed_qty' => min($sent, $validated['quantity']),
             'subtotal' => $subtotal,
             'discount_percent' => $discountPercent,
             'kitchen_notes' => $validated['kitchen_notes'] ?? $item->kitchen_notes,
@@ -514,9 +572,15 @@ class PosController extends Controller
         ]);
     }
 
-    public function closeTable(Order $order)
+    public function closeTable(Request $request, Order $order)
     {
         $order->load('items');
+
+        // Discarding an order voids whatever the kitchen already received.
+        $this->voidSentUnits($request, $order, $order->items
+            ->map(fn ($item) => ['item' => $item, 'quantity' => $this->sentToKitchen($item)])
+            ->all());
+
         foreach ($order->items as $item) {
             Product::where('id', $item->product_id)
                 ->where('is_unlimited_stock', false)

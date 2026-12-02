@@ -1,0 +1,27 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Record which admin approved opening and closing each shift.
+     */
+    public function up(): void
+    {
+        Schema::table('shifts', function (Blueprint $table) {
+            $table->foreignId('opened_by')->nullable()->after('user_id')->constrained('users')->nullOnDelete();
+            $table->foreignId('closed_by')->nullable()->after('opened_by')->constrained('users')->nullOnDelete();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('shifts', function (Blueprint $table) {
+            $table->dropConstrainedForeignId('closed_by');
+            $table->dropConstrainedForeignId('opened_by');
+        });
+    }
+};
