@@ -17,29 +17,27 @@ class ReportsController extends Controller
         $from = $request->input('from') ? Carbon::parse($request->input('from'), config('app.timezone'))->startOfDay() : null;
         $to   = $request->input('to')   ? Carbon::parse($request->input('to'), config('app.timezone'))->endOfDay()     : null;
 
-        $query = Order::where('status', 'completed')->whereNotNull('payment_method')
-                      ->select('payment_method',
-                               DB::raw('COUNT(*) as order_count'),
-                               DB::raw('SUM(total) as total_revenue'))
-                      ->groupBy('payment_method');
+        $query = Order::where('status', 'completed')->whereNotNull('payment_method');
 
         if ($from && $to) {
             $query->whereBetween('created_at', [$from, $to]);
         }
 
-        $breakdown  = $query->get();
-        $totalCount = $breakdown->sum('order_count');
+        $totalCount   = (clone $query)->count();
+        $breakdown    = Order::paymentBreakdown($query);
+        $totalRevenue = $breakdown->sum('total_revenue');
 
         return response()->json([
             'breakdown'   => $breakdown->map(fn($pm) => [
                 'method'        => $pm->payment_method,
-                'label'         => ucfirst(str_replace('_', ' ', $pm->payment_method)),
+                'label'         => Order::paymentMethodLabel($pm->payment_method),
                 'order_count'   => $pm->order_count,
                 'total_revenue' => $pm->total_revenue,
-                'pct'           => $totalCount > 0 ? round(($pm->order_count / $totalCount) * 100) : 0,
+                // Share of the money taken (a split order counts under each of its methods)
+                'pct'           => $totalRevenue > 0 ? round(($pm->total_revenue / $totalRevenue) * 100) : 0,
             ]),
             'total_count'   => $totalCount,
-            'total_revenue' => $breakdown->sum('total_revenue'),
+            'total_revenue' => $totalRevenue,
         ]);
     }
 
@@ -162,15 +160,11 @@ class ReportsController extends Controller
         $rangeCount   = $allForRange->count();
         $rangeAvg     = $rangeCount > 0 ? round($rangeRevenue / $rangeCount, 2) : 0;
 
-        $pmQuery = Order::where('status', 'completed')->whereNotNull('payment_method')
-                        ->select('payment_method',
-                                 DB::raw('COUNT(*) as order_count'),
-                                 DB::raw('SUM(total) as total_revenue'))
-                        ->groupBy('payment_method');
+        $pmQuery = Order::where('status', 'completed');
         if ($from && $to) {
             $pmQuery->whereBetween('created_at', [$from, $to]);
         }
-        $rangePayments = $pmQuery->get();
+        $rangePayments = Order::paymentBreakdown($pmQuery);
 
         $sales = (clone $query)->paginate(15)->withQueryString();
 
@@ -192,14 +186,9 @@ class ReportsController extends Controller
         $rangeCount   = $sales->count();
         $rangeAvg     = $rangeCount > 0 ? round($rangeRevenue / $rangeCount, 2) : 0;
 
-        $rangePayments = Order::where('status', 'completed')
-                              ->whereBetween('created_at', [$from, $to])
-                              ->whereNotNull('payment_method')
-                              ->select('payment_method',
-                                       DB::raw('COUNT(*) as order_count'),
-                                       DB::raw('SUM(total) as total_revenue'))
-                              ->groupBy('payment_method')
-                              ->get();
+        $rangePayments = Order::paymentBreakdown(
+            Order::where('status', 'completed')->whereBetween('created_at', [$from, $to])
+        );
 
         $pdf = Pdf::loadView('reports.sales-range-pdf', [
             'sales'         => $sales,
@@ -304,11 +293,7 @@ class ReportsController extends Controller
                            return $row;
                        });
 
-        $paymentBreakdown = Order::where('status', 'completed')->whereNotNull('payment_method')
-                                 ->select('payment_method',
-                                          DB::raw('COUNT(*) as order_count'),
-                                          DB::raw('SUM(total) as total_revenue'))
-                                 ->groupBy('payment_method')->get();
+        $paymentBreakdown = Order::paymentBreakdown(Order::where('status', 'completed'));
 
         return compact(
             'totalRevenue', 'todaySales', 'monthRevenue', 'totalOrders', 'avgOrderValue', 'topProduct',
@@ -334,13 +319,7 @@ class ReportsController extends Controller
                             ->limit(100)
                             ->get();
 
-        $paymentBreakdown = Order::where('status', 'completed')
-                                 ->whereNotNull('payment_method')
-                                 ->select('payment_method',
-                                          DB::raw('COUNT(*) as order_count'),
-                                          DB::raw('SUM(total) as total_revenue'))
-                                 ->groupBy('payment_method')
-                                 ->get();
+        $paymentBreakdown = Order::paymentBreakdown(Order::where('status', 'completed'));
 
         $pdf = Pdf::loadView('reports.sales-pdf', [
             'totalRevenue' => $totalRevenue,
@@ -417,13 +396,7 @@ class ReportsController extends Controller
                            return $row;
                        });
 
-        $paymentBreakdown = Order::where('status', 'completed')
-                                 ->whereNotNull('payment_method')
-                                 ->select('payment_method',
-                                          DB::raw('COUNT(*) as order_count'),
-                                          DB::raw('SUM(total) as total_revenue'))
-                                 ->groupBy('payment_method')
-                                 ->get();
+        $paymentBreakdown = Order::paymentBreakdown(Order::where('status', 'completed'));
 
         $pdf = Pdf::loadView('reports.combined-pdf', [
             'totalRevenue' => $totalRevenue,

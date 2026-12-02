@@ -2,10 +2,93 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 
 class Order extends Model
 {
+    /**
+     * How this order was paid, e.g. [['method' => 'cash', 'amount' => 1000.0], ['method' => 'card', 'amount' => 450.0]].
+     * A split payment (stored as 'mixed') is listed as its separate parts.
+     */
+    public function paymentParts(): array
+    {
+        if ($this->payment_method === 'mixed' && $this->split_method1) {
+            $parts = [];
+            foreach ([[$this->split_method1, $this->split_amount1], [$this->split_method2, $this->split_amount2]] as [$method, $amount]) {
+                if ($method && (float) $amount > 0) {
+                    $parts[$method] = ($parts[$method] ?? 0) + (float) $amount;
+                }
+            }
+
+            if ($parts) {
+                return collect($parts)->map(fn ($amount, $method) => ['method' => $method, 'amount' => round($amount, 2)])->values()->all();
+            }
+        }
+
+        return $this->payment_method ? [['method' => $this->payment_method, 'amount' => (float) $this->total]] : [];
+    }
+
+    public function isSplitPayment(): bool
+    {
+        return count($this->paymentParts()) > 1;
+    }
+
+    /**
+     * One line of text, e.g. "Cash" or "Cash 1,000.00 + Card 450.00" for a split payment.
+     */
+    public function paymentSummary(): string
+    {
+        $parts = $this->paymentParts();
+
+        if (count($parts) < 2) {
+            return self::paymentMethodLabel($parts[0]['method'] ?? null);
+        }
+
+        return collect($parts)
+            ->map(fn ($part) => self::paymentMethodLabel($part['method']) . ' ' . number_format($part['amount'], 2))
+            ->implode(' + ');
+    }
+
+    public static function paymentMethodLabel(?string $method): string
+    {
+        return match ($method) {
+            null, '' => '—',
+            'bank_transfer' => 'Bank transfer',
+            default => ucfirst(str_replace('_', ' ', $method)),
+        };
+    }
+
+    /**
+     * Revenue per payment method for the given orders. Each part of a split
+     * payment is counted under its own method, so there is no "mixed" row.
+     * Rows: payment_method, order_count (orders that used it), total_revenue.
+     */
+    public static function paymentBreakdown(Builder $orders): Collection
+    {
+        $rows = [];
+
+        $orders->whereNotNull('payment_method')
+            ->get(['id', 'payment_method', 'total', 'split_method1', 'split_amount1', 'split_method2', 'split_amount2'])
+            ->each(function (Order $order) use (&$rows) {
+                foreach ($order->paymentParts() as $part) {
+                    $rows[$part['method']] ??= ['order_count' => 0, 'total_revenue' => 0.0];
+                    $rows[$part['method']]['order_count']++;
+                    $rows[$part['method']]['total_revenue'] += $part['amount'];
+                }
+            });
+
+        return collect($rows)
+            ->map(fn ($row, $method) => (object) [
+                'payment_method' => $method,
+                'order_count' => $row['order_count'],
+                'total_revenue' => round($row['total_revenue'], 2),
+            ])
+            ->sortByDesc('total_revenue')
+            ->values();
+    }
+
     protected $fillable = [
         'order_number',
         'table_id',

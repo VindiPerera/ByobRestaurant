@@ -267,9 +267,6 @@
                 </thead>
                 <tbody class="divide-y divide-gray-100">
                     @forelse($sales as $sale)
-                    @php
-                        $pc = ['cash'=>'bg-green-100 text-green-700','card'=>'bg-blue-100 text-blue-700','bank_transfer'=>'bg-purple-100 text-purple-700','mixed'=>'bg-orange-100 text-orange-700'][$sale->payment_method] ?? 'bg-gray-100 text-gray-600';
-                    @endphp
                     <tr class="hover:bg-gray-50 transition-colors">
                         <td class="px-4 py-3 font-mono text-xs text-gray-700">{{ $sale->order_number }}</td>
                         <td class="px-4 py-3 text-gray-600">
@@ -278,9 +275,7 @@
                         <td class="px-4 py-3 text-gray-600">{{ $sale->customer_name ?? '—' }}</td>
                         <td class="px-4 py-3 text-gray-500 capitalize text-xs">{{ str_replace('_',' ',$sale->order_type ?? '—') }}</td>
                         <td class="px-4 py-3 text-center">
-                            <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium {{ $pc }}">
-                                {{ ucfirst(str_replace('_',' ',$sale->payment_method ?? '—')) }}
-                            </span>
+                            <x-payment-badges :order="$sale" />
                         </td>
                         <td class="px-4 py-3 text-right font-semibold text-gray-900">LKR {{ number_format($sale->total, 2) }}</td>
                         <td class="px-4 py-3 text-right text-gray-400 text-xs whitespace-nowrap">{{ $sale->created_at->format('d M Y, H:i') }}</td>
@@ -303,7 +298,7 @@
                 'sales'   => $sales->map(fn($sale) => [
                     'order_number' => $sale->order_number,
                     'table'        => $sale->table?->name ?? ($sale->table?->table_number ? 'T'.$sale->table->table_number : '-'),
-                    'payment'      => ucfirst(str_replace('_', ' ', $sale->payment_method ?? '-')),
+                    'payment'      => $sale->paymentSummary(),
                     'total'        => (float) $sale->total,
                     'date'         => $sale->created_at->format('d M, H:i'),
                 ])->values(),
@@ -385,18 +380,7 @@
                                 LKR {{ number_format($sale->total, 2) }}
                             </td>
                             <td class="px-4 py-3 text-center">
-                                @php
-                                    $pmColors = [
-                                        'cash'          => 'bg-green-100 text-green-700',
-                                        'card'          => 'bg-blue-100 text-blue-700',
-                                        'bank_transfer' => 'bg-purple-100 text-purple-700',
-                                        'mixed'         => 'bg-orange-100 text-orange-700',
-                                    ];
-                                    $pmColor = $pmColors[$sale->payment_method] ?? 'bg-gray-100 text-gray-600';
-                                @endphp
-                                <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium {{ $pmColor }}">
-                                    {{ ucfirst(str_replace('_', ' ', $sale->payment_method ?? '—')) }}
-                                </span>
+                                <x-payment-badges :order="$sale" />
                             </td>
                             <td class="px-4 py-3 text-right text-gray-400 text-xs whitespace-nowrap">
                                 {{ $sale->created_at->format('d M, H:i') }}
@@ -441,7 +425,9 @@
                         'mixed'         => 'fa-shuffle text-orange-500',
                     ];
                     $icon = $pmIcons[$pm->payment_method] ?? 'fa-circle-question text-gray-400';
-                    $pct  = $totalOrders > 0 ? round(($pm->order_count / $totalOrders) * 100) : 0;
+                    // Share of the money taken (a split order counts under each of its methods)
+                    $pmRevenueTotal = $paymentBreakdown->sum('total_revenue');
+                    $pct  = $pmRevenueTotal > 0 ? round(($pm->total_revenue / $pmRevenueTotal) * 100) : 0;
                 @endphp
                 <div>
                     <div class="flex items-center justify-between mb-1">

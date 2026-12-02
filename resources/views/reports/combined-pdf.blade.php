@@ -268,11 +268,12 @@
                         <td>{{ $sale->customer_name ?? '—' }}</td>
                         <td class="text-right">LKR {{ number_format($sale->total, 0) }}</td>
                         <td>
-                            @php
-                                $methods = ['cash' => 'Cash', 'card' => 'Card', 'bank_transfer' => 'Bank', 'mixed' => 'Mixed'];
-                                $method = $methods[$sale->payment_method] ?? ucfirst($sale->payment_method ?? '—');
-                            @endphp
-                            <span class="badge">{{ $method }}</span>
+                            @php $parts = $sale->paymentParts(); @endphp
+                            @forelse($parts as $part)
+                                <span class="badge">{{ $part['method'] === 'bank_transfer' ? 'Bank' : \App\Models\Order::paymentMethodLabel($part['method']) }}@if(count($parts) > 1) {{ number_format($part['amount'], 0) }}@endif</span>
+                            @empty
+                                —
+                            @endforelse
                         </td>
                         <td class="text-right">{{ $sale->created_at->format('d M H:i') }}</td>
                     </tr>
