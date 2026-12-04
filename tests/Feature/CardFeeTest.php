@@ -1,0 +1,99 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\Role;
+use App\Models\User;
+use Database\Seeders\ModuleSeeder;
+use Database\Seeders\RoleSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class CardFeeTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->seed([RoleSeeder::class, ModuleSeeder::class]);
+
+        $this->actingAs(User::factory()->create([
+            'role_id' => Role::where('name', 'Admin')->value('id'),
+            'status' => 'active',
+        ]));
+    }
+
+    /** A takeaway order with one 1,450.00 item. */
+    private function order(): Order
+    {
+        $product = Product::create([
+            'name' => 'Chicken Fried Rice', 'selling_price' => 1450, 'price' => 1450,
+            'quantity' => 0, 'is_unlimited_stock' => true, 'status' => 'active',
+        ]);
+        $orderId = $this->postJson('/pos/order', ['order_type' => 'takeaway'])->assertOk()->json('order_id');
+        $this->postJson("/pos/order/{$orderId}/item", ['product_id' => $product->id, 'quantity' => 1])->assertOk();
+
+        return Order::find($orderId);
+    }
+
+    public function test_card_payment_adds_three_percent_that_is_not_in_the_sales_total(): void
+    {
+        $order = $this->order();
+
+        $this->postJson("/pos/order/{$order->id}/pay", ['payment_method' => 'card', 'amount_paid' => 1450])
+            ->assertOk()
+            ->assertJson(['total' => 1450, 'card_fee_amount' => 43.5, 'amount_payable' => 1493.5, 'amount_paid' => 1493.5]);
+
+        $order->refresh();
+        $this->assertEquals(1450, $order->total);
+        $this->assertEquals(43.5, $order->card_fee_amount);
+        $this->assertEquals(1493.5, $order->amount_paid);
+        $this->assertEquals(1450, Order::where('status', 'completed')->sum('total'));
+        $this->assertEquals(1450, Order::paymentBreakdown(Order::query())->sum('total_revenue'));
+    }
+
+    public function test_cash_and_bank_payments_have_no_card_charge(): void
+    {
+        $cash = $this->order();
+        $this->postJson("/pos/order/{$cash->id}/pay", ['payment_method' => 'cash', 'amount_paid' => 2000])
+            ->assertOk()->assertJson(['card_fee_amount' => 0, 'change_amount' => 550]);
+
+        $bank = $this->order();
+        $this->postJson("/pos/order/{$bank->id}/pay", ['payment_method' => 'bank_transfer', 'amount_paid' => 1450])
+            ->assertOk()->assertJson(['card_fee_amount' => 0]);
+    }
+
+    public function test_split_payment_charges_only_the_card_part(): void
+    {
+        $order = $this->order();
+
+        $this->postJson("/pos/order/{$order->id}/pay", [
+            'payment_method' => 'split',
+            'split_method1' => 'cash', 'split_amount1' => 1000,
+            'split_method2' => 'card', 'split_amount2' => 450,
+        ])->assertOk()->assertJson(['total' => 1450, 'card_fee_amount' => 13.5, 'amount_paid' => 1463.5]);
+
+        $order->refresh();
+        $this->assertEquals(1450, $order->total);
+        $this->assertEquals(450, $order->split_amount2); // sales part only, without the charge
+        $this->assertEquals(1450, Order::paymentBreakdown(Order::query())->sum('total_revenue'));
+    }
+
+    public function test_reprinted_receipt_includes_the_card_charge(): void
+    {
+        $order = $this->order();
+        $this->postJson("/pos/order/{$order->id}/pay", ['payment_method' => 'card', 'amount_paid' => 1450])->assertOk();
+
+        $this->getJson("/pos/order/{$order->id}/receipt/reprint")
+            ->assertOk()->assertJson(['total' => 1450, 'card_fee_amount' => 43.5, 'amount_payable' => 1493.5]);
+    }
+
+    public function test_pos_page_knows_the_card_fee_rate(): void
+    {
+        $this->get('/pos')->assertOk()->assertSee('const CARD_FEE_PERCENT = 3;', false);
+    }
+}

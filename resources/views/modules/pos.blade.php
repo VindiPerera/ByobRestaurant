@@ -468,6 +468,7 @@
                 <div>
                     <div style="font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:#dc2626; margin-bottom:2px;">Total</div>
                     <div id="totalDisplay" style="font-size:14px; font-weight:800; color:#dc2626;">Rs. 0.00</div>
+                    <div id="cardFeeNote" style="display:none; font-size:9px; font-weight:600; color:#64748b; margin-top:1px; white-space:nowrap;"></div>
                 </div>
                 <!-- Payment toggle (hidden until items exist) -->
                 <button type="button" id="paymentToggle" onclick="togglePaymentSection()" style="display:none; flex-direction:column; align-items:flex-start; gap:2px; background:none; border:none; padding:0; cursor:pointer; text-align:left;">
@@ -547,6 +548,7 @@
                     <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:5px; padding:5px 6px; text-align:center;">
                         <div style="font-size:8px; color:#64748b; margin-bottom:2px;">Total Paid</div>
                         <div id="splitTotalDisplay" style="font-size:12px; font-weight:700; color:#16a34a;">Rs. 0.00</div>
+                        <div id="splitCardFeeNote" style="display:none; font-size:9px; color:#64748b; margin-top:2px;"></div>
                     </div>
                 </div>
                 </div>
@@ -784,6 +786,8 @@
     let allProducts   = [];
     let allCategories = @json($categories);
     let selectedPaymentMethod = 'cash';
+    // Card charge added to the customer's bill (not counted in sales). From config/pos.php.
+    const CARD_FEE_PERCENT = {{ (float) config('pos.card_fee_percent', 3) }};
     let currentKotContent     = '';
     let currentBillContent    = '';
     let tableFilter           = 'all';
@@ -1746,7 +1750,7 @@
         const total    = Math.max(0, subtotal - discount + serviceCharge);
 
         document.getElementById('subtotalDisplay').textContent = 'Rs. ' + subtotal.toFixed(2);
-        document.getElementById('totalDisplay').textContent    = 'Rs. ' + total.toFixed(2);
+        showTotal(total);
 
         setBottomControls(hasItems);
         updateCloseButtonVisibility(hasItems);
@@ -1830,6 +1834,7 @@
         document.getElementById('splitSection').style.display = method === 'split' ? 'block' : 'none';
         if (method !== 'cash') document.getElementById('changeDisplay').textContent = 'Rs. 0.00';
         if (method === 'split') updateSplitTotal();
+        recalcTotal();
         const _payLabels  = { cash: 'Cash', card: 'Card', bank_transfer: 'Bank', split: 'Split' };
         const _paySummary = document.getElementById('paymentMethodSummary');
         if (_paySummary) _paySummary.textContent = (_payLabels[method] || method);
@@ -1840,6 +1845,38 @@
         const amount2 = parseFloat(document.getElementById('splitAmount2').value) || 0;
         const total = amount1 + amount2;
         document.getElementById('splitTotalDisplay').textContent = 'Rs. ' + total.toFixed(2);
+        recalcTotal();
+    }
+
+    // Card charge in rupees, e.g. 3% of 1,450 = 43.50.
+    function cardFeeFor(amount) {
+        return Math.round(Math.max(0, amount) * CARD_FEE_PERCENT) / 100;
+    }
+
+    // Card charge for the current bill: on the whole total when paying by card,
+    // or only on the card part of a split payment.
+    function currentCardFee(total) {
+        if (selectedPaymentMethod === 'card') return cardFeeFor(total);
+        if (selectedPaymentMethod === 'split') {
+            let cardPart = 0;
+            if (document.getElementById('splitMethod1').value === 'card') cardPart += parseFloat(document.getElementById('splitAmount1').value) || 0;
+            if (document.getElementById('splitMethod2').value === 'card') cardPart += parseFloat(document.getElementById('splitAmount2').value) || 0;
+            return cardFeeFor(cardPart);
+        }
+        return 0;
+    }
+
+    // Shows the amount the customer pays (bill total + card charge).
+    function showTotal(total) {
+        const fee  = currentCardFee(total);
+        const note = document.getElementById('cardFeeNote');
+        document.getElementById('totalDisplay').textContent = 'Rs. ' + (total + fee).toFixed(2);
+        note.style.display = fee > 0 ? 'block' : 'none';
+        note.textContent   = 'incl. card ' + CARD_FEE_PERCENT + '%: Rs. ' + fee.toFixed(2);
+
+        const splitNote = document.getElementById('splitCardFeeNote');
+        splitNote.style.display = selectedPaymentMethod === 'split' && fee > 0 ? 'block' : 'none';
+        splitNote.textContent   = '+ card charge Rs. ' + fee.toFixed(2) + ' added to the card payment';
     }
 
     function calcDiscount(subtotal) {
@@ -1863,7 +1900,7 @@
         const subtotal      = currentOrder.subtotal || 0;
         const discount      = calcDiscount(subtotal);
         const serviceCharge = calcServiceCharge(subtotal);
-        document.getElementById('totalDisplay').textContent = 'Rs. ' + Math.max(0, subtotal - discount + serviceCharge).toFixed(2);
+        showTotal(Math.max(0, subtotal - discount + serviceCharge));
         updateChange();
     }
 
@@ -1938,7 +1975,7 @@
 
             const splitTotal = amount1 + amount2;
             if (Math.abs(splitTotal - total) > 0.01) {
-                toast(`Split total (Rs. ${splitTotal.toFixed(2)}) must equal bill total (Rs. ${total.toFixed(2)})`, 'error');
+                toast(`Split total (Rs. ${splitTotal.toFixed(2)}) must equal bill total before card charge (Rs. ${total.toFixed(2)})`, 'error');
                 return;
             }
         }
@@ -2048,13 +2085,17 @@
             + (d.discount_amount > 0 ? '<tr><td>Discount</td><td style="text-align:right; color:#b91c1c;">-Rs.' + d.discount_amount.toFixed(2) + '</td></tr>' : '')
             + (d.service_charge_amount > 0 ? '<tr><td>Service Charge</td><td style="text-align:right;">+Rs.' + d.service_charge_amount.toFixed(2) + '</td></tr>' : '')
             + '<tr style="border-top:1px solid #000; font-size:14px;"><td style="padding-top:4px;">TOTAL</td><td style="text-align:right; padding-top:4px;">Rs.' + d.total.toFixed(2) + '</td></tr>'
+            + (d.card_fee_amount > 0
+                ? '<tr><td>Card Charge (' + d.card_fee_percent + '%)</td><td style="text-align:right;">+Rs.' + d.card_fee_amount.toFixed(2) + '</td></tr>'
+                  + '<tr style="font-size:14px;"><td>AMOUNT PAYABLE</td><td style="text-align:right;">Rs.' + d.amount_payable.toFixed(2) + '</td></tr>'
+                : '')
             + '</table>'
 
             // ── PAYMENT DETAILS ──
             + '<table width="100%" cellspacing="0" cellpadding="2" style="font-size:12px; color:#000; border-top:1px dashed #000; margin-top:6px; width:100%; table-layout:fixed;">'
             + (d.is_split
-                ? '<tr><td style="width:65%;">Paid (' + (methodLabel[d.split_method1] || d.split_method1) + ')</td><td style="text-align:right; width:35%;">Rs.' + (d.split_amount1 || 0).toFixed(2) + '</td></tr>'
-                  + (d.split_method2 ? '<tr><td>Paid (' + (methodLabel[d.split_method2] || d.split_method2) + ')</td><td style="text-align:right;">Rs.' + (d.split_amount2 || 0).toFixed(2) + '</td></tr>' : '')
+                ? '<tr><td style="width:65%;">Paid (' + (methodLabel[d.split_method1] || d.split_method1) + ')</td><td style="text-align:right; width:35%;">Rs.' + ((d.split_amount1 || 0) + (d.split_method1 === 'card' ? d.card_fee_amount : 0)).toFixed(2) + '</td></tr>'
+                  + (d.split_method2 ? '<tr><td>Paid (' + (methodLabel[d.split_method2] || d.split_method2) + ')</td><td style="text-align:right;">Rs.' + ((d.split_amount2 || 0) + (d.split_method2 === 'card' ? d.card_fee_amount : 0)).toFixed(2) + '</td></tr>' : '')
                 : '<tr><td style="width:65%;">Paid (' + (methodLabel[d.payment_method] || d.payment_method) + ')</td><td style="text-align:right; width:35%;">Rs.' + d.amount_paid.toFixed(2) + '</td></tr>'
                   + (d.change_amount > 0 ? '<tr><td>Change</td><td style="text-align:right;">Rs.' + d.change_amount.toFixed(2) + '</td></tr>' : '')
               )
@@ -2082,6 +2123,7 @@
         });
         const data = await res.json();
         if (!data.success) { toast('Could not generate bill', 'error'); return; }
+        const waiterCardFee = selectedPaymentMethod === 'card' ? cardFeeFor(data.total) : 0;
 
         const now = new Date();
         const dateStr = now.toLocaleDateString('en-GB') + ', ' + now.toLocaleTimeString('en-GB');
@@ -2139,6 +2181,10 @@
             + '<table width="100%" cellspacing="0" cellpadding="2" style="font-size:12px; color:#000; border-top:1px dashed #000; margin-top:4px; width:100%; table-layout:fixed;">'
             + '<tr><td style="width:65%;">Subtotal</td><td style="text-align:right; width:35%;">Rs.' + data.subtotal.toFixed(2) + '</td></tr>'
             + '<tr style="border-top:1px solid #000; font-size:14px;"><td style="padding-top:4px;">TOTAL</td><td style="text-align:right; padding-top:4px;">Rs.' + data.total.toFixed(2) + '</td></tr>'
+            + (waiterCardFee > 0
+                ? '<tr><td>Card Charge (' + CARD_FEE_PERCENT + '%)</td><td style="text-align:right;">+Rs.' + waiterCardFee.toFixed(2) + '</td></tr>'
+                  + '<tr style="font-size:14px;"><td>PAYABLE BY CARD</td><td style="text-align:right;">Rs.' + (data.total + waiterCardFee).toFixed(2) + '</td></tr>'
+                : '')
             + '</table>'
 
             // ── FOOTER ──
@@ -2364,6 +2410,8 @@
         document.getElementById('changeDisplay').textContent  = 'Rs. 0.00';
         document.getElementById('subtotalDisplay').textContent = 'Rs. 0.00';
         document.getElementById('totalDisplay').textContent    = 'Rs. 0.00';
+        document.getElementById('cardFeeNote').style.display      = 'none';
+        document.getElementById('splitCardFeeNote').style.display = 'none';
         document.querySelectorAll('.pay-method-btn').forEach(function(b) {
             b.classList.toggle('active', b.dataset.method === 'cash');
         });

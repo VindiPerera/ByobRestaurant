@@ -30,6 +30,20 @@ class Order extends Model
         return $this->payment_method ? [['method' => $this->payment_method, 'amount' => (float) $this->total]] : [];
     }
 
+    /**
+     * Card surcharge for the given amount paid by card, e.g. 3% of 1,450 = 43.50.
+     */
+    public static function cardFeeFor(float $cardAmount): float
+    {
+        return round(max(0, $cardAmount) * (float) config('pos.card_fee_percent', 3) / 100, 2);
+    }
+
+    /** What the customer actually pays: the bill total plus any card charge. */
+    public function amountPayable(): float
+    {
+        return round((float) $this->total + (float) $this->card_fee_amount, 2);
+    }
+
     public function isSplitPayment(): bool
     {
         return count($this->paymentParts()) > 1;
@@ -105,6 +119,7 @@ class Order extends Model
         'service_charge_amount',
         'tax_amount',
         'total',
+        'card_fee_amount',
         'payment_method',
         'amount_paid',
         'change_amount',
@@ -127,6 +142,7 @@ class Order extends Model
         'service_charge_amount' => 'decimal:2',
         'tax_amount' => 'decimal:2',
         'total' => 'decimal:2',
+        'card_fee_amount'       => 'decimal:2',
         'amount_paid'           => 'decimal:2',
         'change_amount'         => 'decimal:2',
         'split_amount1'         => 'decimal:2',

@@ -648,13 +648,30 @@ class PosController extends Controller
             $amountPaid = (float) $validated['amount_paid'];
         }
 
-        $change = max(0, $amountPaid - $total);
+        // Normalise bank → bank_transfer for split sub-methods
+        $normMethod = fn($m) => $m === 'bank' ? 'bank_transfer' : $m;
+
+        // Card charge: added on top of the bill for the part paid by card. It is
+        // kept in card_fee_amount, not in total, so it never counts as sales.
+        $cardAmount = match (true) {
+            $isSplit => ($normMethod($validated['split_method1'] ?? null) === 'card' ? $splitAmount1 : 0)
+                      + ($normMethod($validated['split_method2'] ?? null) === 'card' ? $splitAmount2 : 0),
+            $validated['payment_method'] === 'card' => $total,
+            default => 0,
+        };
+        $cardFee = Order::cardFeeFor($cardAmount);
+
+        if ($isSplit) {
+            $amountPaid += $cardFee;
+        } elseif ($validated['payment_method'] !== 'cash') {
+            // Card / bank are charged the exact amount payable.
+            $amountPaid = $total + $cardFee;
+        }
+
+        $change = max(0, $amountPaid - ($total + $cardFee));
 
         // Store 'mixed' in the enum column when payment is split
         $paymentMethodStored = $isSplit ? 'mixed' : $validated['payment_method'];
-
-        // Normalise bank → bank_transfer for split sub-methods
-        $normMethod = fn($m) => $m === 'bank' ? 'bank_transfer' : $m;
 
         $order->update([
             'status'                => 'completed',
@@ -663,6 +680,7 @@ class PosController extends Controller
             'service_charge_amount' => $serviceCharge,
             'tax_amount'            => 0,
             'total'                 => $total,
+            'card_fee_amount'       => $cardFee,
             'payment_method'        => $paymentMethodStored,
             'amount_paid'           => $amountPaid,
             'change_amount'         => $change,
@@ -722,6 +740,9 @@ class PosController extends Controller
             'discount_amount'       => (float) $discount,
             'service_charge_amount' => (float) $serviceCharge,
             'total'                 => (float) $total,
+            'card_fee_amount'       => (float) $cardFee,
+            'card_fee_percent'      => (float) config('pos.card_fee_percent', 3),
+            'amount_payable'        => round($total + $cardFee, 2),
             'payment_method'        => $validated['payment_method'],
             'amount_paid'           => (float) $amountPaid,
             'change_amount'         => (float) $change,
@@ -853,6 +874,8 @@ class PosController extends Controller
             'service_charge_amount' => (float) $order->service_charge_amount,
             'tax_amount' => (float) $order->tax_amount,
             'total' => (float) $order->total,
+            'card_fee_amount' => (float) $order->card_fee_amount,
+            'amount_payable' => $order->amountPayable(),
             'payment_method' => $order->payment_method,
             'amount_paid' => (float) $order->amount_paid,
             'change_amount' => (float) $order->change_amount,
