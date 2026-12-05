@@ -258,7 +258,7 @@
                     <i class="fas fa-sign-out-alt"></i>
                     <span>Close Shift</span>
                 </h2>
-                <p class="mt-2 text-red-100">Enter the actual till amount to reconcile and close the shift</p>
+                <p class="mt-2 text-red-100">Enter the cash in the till. Card sales are filled in automatically</p>
             </div>
 
             <form id="closeShiftForm" class="p-6 space-y-4">
@@ -274,6 +274,10 @@
                         <span class="text-gray-600">Total Sales:</span>
                         <span id="closeSummarySales" class="font-semibold text-blue-600">Rs. 0.00</span>
                     </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-600">Expected Cash in Till:</span>
+                        <span id="closeSummaryCash" class="font-semibold text-gray-900">Rs. 0.00</span>
+                    </div>
                     <div class="border-t border-gray-200 pt-3 flex justify-between">
                         <span class="text-gray-700 font-medium">Expected Total:</span>
                         <span id="closeSummaryExpected" class="font-bold text-gray-900">Rs. 0.00</span>
@@ -281,13 +285,27 @@
                 </div>
 
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Actual Till Amount</label>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Cash Amount (counted in till)</label>
                     <div class="relative">
                         <span class="absolute left-3 top-3 text-gray-500 font-semibold">Rs.</span>
-                        <input type="number" id="actualTotal" name="actual_total" step="0.01" min="0" required
+                        <input type="number" id="cashTotal" name="cash_total" step="0.01" min="0" required oninput="calculateVariance()"
                             class="w-full pl-12 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent"
                             placeholder="0.00">
                     </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Card Amount <span class="text-gray-400 font-normal">— automatic, without service charge</span></label>
+                    <div class="relative">
+                        <span class="absolute left-3 top-3 text-gray-500 font-semibold">Rs.</span>
+                        <input type="text" id="cardTotal" readonly tabindex="-1"
+                            class="w-full pl-12 pr-4 py-2 border border-gray-200 bg-gray-100 text-gray-700 rounded-lg" placeholder="0.00">
+                    </div>
+                </div>
+
+                <div id="bankTotalRow" class="hidden flex justify-between text-sm">
+                    <span class="text-gray-600">Bank Transfers (automatic):</span>
+                    <span id="bankTotal" class="font-semibold text-gray-900">Rs. 0.00</span>
                 </div>
 
                 <div id="varianceAlert" class="hidden rounded-lg p-4">
@@ -489,44 +507,50 @@
         }
 
         // Fetch active shift data
+        let expectedCash = null;
+
         function fetchActiveShiftData(shiftId) {
+            expectedCash = null;
+            document.getElementById('cardTotal').value = '';
             fetch('{{ route("shifts.active") }}')
                 .then(response => response.json())
                 .then(data => {
                     if (data.active && data.shift) {
                         const shift = data.shift;
-                        document.getElementById('closeSummaryOpening').textContent = 'Rs. ' + parseFloat(shift.opening_balance).toFixed(2);
-                        document.getElementById('closeSummarySales').textContent = 'Rs. ' + parseFloat(shift.total_sales).toFixed(2);
-                        document.getElementById('closeSummaryExpected').textContent = 'Rs. ' + parseFloat(shift.current_total).toFixed(2);
-
-                        // Update when actual total changes
-                        document.getElementById('actualTotal').addEventListener('input', function() {
-                            calculateVariance(shift.current_total);
-                        });
+                        const money = value => 'Rs. ' + parseFloat(value).toFixed(2);
+                        document.getElementById('closeSummaryOpening').textContent = money(shift.opening_balance);
+                        document.getElementById('closeSummarySales').textContent = money(shift.total_sales);
+                        document.getElementById('closeSummaryCash').textContent = money(shift.expected_cash);
+                        document.getElementById('closeSummaryExpected').textContent = money(shift.current_total);
+                        document.getElementById('cardTotal').value = parseFloat(shift.card_sales).toFixed(2);
+                        document.getElementById('bankTotal').textContent = money(shift.bank_sales);
+                        document.getElementById('bankTotalRow').classList.toggle('hidden', !(shift.bank_sales > 0));
+                        expectedCash = shift.expected_cash;
+                        calculateVariance();
                     }
                 });
         }
 
-        function calculateVariance(expectedTotal) {
-            const actualTotal = parseFloat(document.getElementById('actualTotal').value) || 0;
-            const variance = actualTotal - expectedTotal;
+        // Card and bank are taken from the system, so only the cash can differ.
+        function calculateVariance() {
+            const input = document.getElementById('cashTotal').value;
+            const variance = Math.round(((parseFloat(input) || 0) - expectedCash) * 100) / 100;
             const varianceAlert = document.getElementById('varianceAlert');
             const varianceText = document.getElementById('varianceText');
 
-            if (variance !== 0) {
-                varianceAlert.classList.remove('hidden');
-                if (variance > 0) {
-                    varianceAlert.classList.add('bg-green-50', 'border', 'border-green-200');
-                    varianceAlert.classList.remove('bg-red-50', 'border-red-200');
-                    varianceText.textContent = `Over by Rs. ${variance.toFixed(2)} - Great job!`;
-                } else {
-                    varianceAlert.classList.add('bg-red-50', 'border', 'border-red-200');
-                    varianceAlert.classList.remove('bg-green-50', 'border-green-200');
-                    varianceText.textContent = `Short by Rs. ${Math.abs(variance).toFixed(2)} - Check your transactions`;
-                }
-            } else {
+            if (expectedCash === null || input === '' || variance === 0) {
                 varianceAlert.classList.add('hidden');
+                return;
             }
+
+            const over = variance > 0;
+            varianceAlert.classList.remove('hidden');
+            varianceAlert.classList.add('border');
+            ['bg-green-50', 'border-green-200'].forEach(c => varianceAlert.classList.toggle(c, over));
+            ['bg-red-50', 'border-red-200'].forEach(c => varianceAlert.classList.toggle(c, !over));
+            varianceText.textContent = over
+                ? `Cash over by Rs. ${variance.toFixed(2)}`
+                : `Cash short by Rs. ${Math.abs(variance).toFixed(2)} - Check your transactions`;
         }
 
         // Fetch and display shift details
@@ -587,6 +611,20 @@
                                         <p class="text-gray-600 text-sm">Actual Total</p>
                                         <p class="text-2xl font-bold text-gray-900">Rs. ${parseFloat(shift.actual_total).toFixed(2)}</p>
                                     </div>
+                                    ${shift.cash_total !== null ? `
+                                    <div class="bg-gray-50 rounded-lg p-4 border-l-4 border-gray-400">
+                                        <p class="text-gray-600 text-sm">Cash Counted</p>
+                                        <p class="text-2xl font-bold text-gray-900">Rs. ${shift.cash_total.toFixed(2)}</p>
+                                    </div>
+                                    <div class="bg-gray-50 rounded-lg p-4 border-l-4 border-gray-400">
+                                        <p class="text-gray-600 text-sm">Card Sales</p>
+                                        <p class="text-2xl font-bold text-gray-900">Rs. ${shift.card_total.toFixed(2)}</p>
+                                    </div>` : ''}
+                                    ${shift.bank_total > 0 ? `
+                                    <div class="bg-gray-50 rounded-lg p-4 border-l-4 border-gray-400 md:col-span-2">
+                                        <p class="text-gray-600 text-sm">Bank Transfers</p>
+                                        <p class="text-2xl font-bold text-gray-900">Rs. ${shift.bank_total.toFixed(2)}</p>
+                                    </div>` : ''}
                                     <div class="bg-gray-50 rounded-lg p-4 border-l-4 ${shift.variance === 0 ? 'border-green-500' : (shift.variance > 0 ? 'border-green-500' : 'border-red-500')} md:col-span-2">
                                         <p class="text-gray-600 text-sm">Variance</p>
                                         <p class="text-2xl font-bold ${shift.variance === 0 ? 'text-green-600' : (shift.variance > 0 ? 'text-green-600' : 'text-red-600')}">

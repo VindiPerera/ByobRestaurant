@@ -1872,11 +1872,11 @@
         const note = document.getElementById('cardFeeNote');
         document.getElementById('totalDisplay').textContent = 'Rs. ' + (total + fee).toFixed(2);
         note.style.display = fee > 0 ? 'block' : 'none';
-        note.textContent   = 'incl. card ' + CARD_FEE_PERCENT + '%: Rs. ' + fee.toFixed(2);
+        note.textContent   = 'incl. service charge ' + CARD_FEE_PERCENT + '%: Rs. ' + fee.toFixed(2);
 
         const splitNote = document.getElementById('splitCardFeeNote');
         splitNote.style.display = selectedPaymentMethod === 'split' && fee > 0 ? 'block' : 'none';
-        splitNote.textContent   = '+ card charge Rs. ' + fee.toFixed(2) + ' added to the card payment';
+        splitNote.textContent   = '+ service charge Rs. ' + fee.toFixed(2) + ' added to the card payment';
     }
 
     function calcDiscount(subtotal) {
@@ -1975,7 +1975,7 @@
 
             const splitTotal = amount1 + amount2;
             if (Math.abs(splitTotal - total) > 0.01) {
-                toast(`Split total (Rs. ${splitTotal.toFixed(2)}) must equal bill total before card charge (Rs. ${total.toFixed(2)})`, 'error');
+                toast(`Split total (Rs. ${splitTotal.toFixed(2)}) must equal bill total before service charge (Rs. ${total.toFixed(2)})`, 'error');
                 return;
             }
         }
@@ -2084,11 +2084,8 @@
             + '<tr><td style="width:65%;">Subtotal</td><td style="text-align:right; width:35%;">Rs.' + d.subtotal.toFixed(2) + '</td></tr>'
             + (d.discount_amount > 0 ? '<tr><td>Discount</td><td style="text-align:right; color:#b91c1c;">-Rs.' + d.discount_amount.toFixed(2) + '</td></tr>' : '')
             + (d.service_charge_amount > 0 ? '<tr><td>Service Charge</td><td style="text-align:right;">+Rs.' + d.service_charge_amount.toFixed(2) + '</td></tr>' : '')
-            + '<tr style="border-top:1px solid #000; font-size:14px;"><td style="padding-top:4px;">TOTAL</td><td style="text-align:right; padding-top:4px;">Rs.' + d.total.toFixed(2) + '</td></tr>'
-            + (d.card_fee_amount > 0
-                ? '<tr><td>Card Charge (' + d.card_fee_percent + '%)</td><td style="text-align:right;">+Rs.' + d.card_fee_amount.toFixed(2) + '</td></tr>'
-                  + '<tr style="font-size:14px;"><td>AMOUNT PAYABLE</td><td style="text-align:right;">Rs.' + d.amount_payable.toFixed(2) + '</td></tr>'
-                : '')
+            + (d.card_fee_amount > 0 ? '<tr><td>Service Charge (' + d.card_fee_percent + '%)</td><td style="text-align:right;">+Rs.' + d.card_fee_amount.toFixed(2) + '</td></tr>' : '')
+            + '<tr style="border-top:1px solid #000; font-size:14px;"><td style="padding-top:4px;">TOTAL</td><td style="text-align:right; padding-top:4px;">Rs.' + d.amount_payable.toFixed(2) + '</td></tr>'
             + '</table>'
 
             // ── PAYMENT DETAILS ──
@@ -2180,11 +2177,8 @@
             // ── SUMMARY ──
             + '<table width="100%" cellspacing="0" cellpadding="2" style="font-size:12px; color:#000; border-top:1px dashed #000; margin-top:4px; width:100%; table-layout:fixed;">'
             + '<tr><td style="width:65%;">Subtotal</td><td style="text-align:right; width:35%;">Rs.' + data.subtotal.toFixed(2) + '</td></tr>'
-            + '<tr style="border-top:1px solid #000; font-size:14px;"><td style="padding-top:4px;">TOTAL</td><td style="text-align:right; padding-top:4px;">Rs.' + data.total.toFixed(2) + '</td></tr>'
-            + (waiterCardFee > 0
-                ? '<tr><td>Card Charge (' + CARD_FEE_PERCENT + '%)</td><td style="text-align:right;">+Rs.' + waiterCardFee.toFixed(2) + '</td></tr>'
-                  + '<tr style="font-size:14px;"><td>PAYABLE BY CARD</td><td style="text-align:right;">Rs.' + (data.total + waiterCardFee).toFixed(2) + '</td></tr>'
-                : '')
+            + (waiterCardFee > 0 ? '<tr><td>Service Charge (' + CARD_FEE_PERCENT + '%)</td><td style="text-align:right;">+Rs.' + waiterCardFee.toFixed(2) + '</td></tr>' : '')
+            + '<tr style="border-top:1px solid #000; font-size:14px;"><td style="padding-top:4px;">TOTAL</td><td style="text-align:right; padding-top:4px;">Rs.' + (data.total + waiterCardFee).toFixed(2) + '</td></tr>'
             + '</table>'
 
             // ── FOOTER ──

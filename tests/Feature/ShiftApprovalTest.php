@@ -46,7 +46,7 @@ class ShiftApprovalTest extends TestCase
         $shift = Shift::firstWhere('user_id', $this->admin->id);
         $this->assertSame($this->admin->id, $shift->opened_by);
 
-        $this->postJson('/shifts/close', ['shift_id' => $shift->id, 'actual_total' => 100])->assertOk();
+        $this->postJson('/shifts/close', ['shift_id' => $shift->id, 'cash_total' => 100])->assertOk();
         $this->assertSame('closed', $shift->fresh()->status);
         $this->assertSame($this->admin->id, $shift->fresh()->closed_by);
     }
@@ -116,8 +116,8 @@ class ShiftApprovalTest extends TestCase
         $shift = $this->openShiftFor($cashier);
         $this->actingAs($cashier);
 
-        $this->postJson('/shifts/close', ['shift_id' => $shift->id, 'actual_total' => 0])->assertStatus(422);
-        $this->postJson('/shifts/close', ['shift_id' => $shift->id, 'actual_total' => 0, 'admin_email' => 'boss@example.com', 'admin_password' => 'nope'])
+        $this->postJson('/shifts/close', ['shift_id' => $shift->id, 'cash_total' => 0])->assertStatus(422);
+        $this->postJson('/shifts/close', ['shift_id' => $shift->id, 'cash_total' => 0, 'admin_email' => 'boss@example.com', 'admin_password' => 'nope'])
             ->assertStatus(422);
 
         $this->assertSame('active', $shift->fresh()->status);
@@ -129,7 +129,7 @@ class ShiftApprovalTest extends TestCase
         $shift = $this->openShiftFor($cashier);
         $this->actingAs($cashier);
 
-        $this->postJson('/shifts/close', ['shift_id' => $shift->id, 'actual_total' => 0, 'admin_email' => 'boss@example.com', 'admin_password' => 'secret-pass'])
+        $this->postJson('/shifts/close', ['shift_id' => $shift->id, 'cash_total' => 0, 'admin_email' => 'boss@example.com', 'admin_password' => 'secret-pass'])
             ->assertOk();
 
         $this->assertSame('closed', $shift->fresh()->status);

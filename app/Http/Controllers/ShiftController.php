@@ -81,23 +81,22 @@ class ShiftController extends Controller
             ]);
         }
 
-        $openingBalance = $shift->opening_balance ?? 0;
-
-        // Calculate sales from orders created during this shift
-        $totalSales = DB::table('orders')
-            ->where('user_id', auth()->id())
-            ->where('created_at', '>=', $shift->started_at ?? $shift->created_at)
-            ->where('status', 'completed')
-            ->sum('total');
+        $openingBalance = (float) ($shift->opening_balance ?? 0);
+        $sales = $shift->salesSummary();
 
         return response()->json([
             'active' => true,
             'shift' => [
                 'id' => $shift->id,
                 'started_at' => $shift->started_at ? $shift->started_at->format('Y-m-d H:i:s') : now()->format('Y-m-d H:i:s'),
-                'opening_balance' => (float) $openingBalance,
-                'total_sales' => (float) $totalSales,
-                'current_total' => (float) ($openingBalance + $totalSales),
+                'opening_balance' => $openingBalance,
+                'total_sales' => $sales['total'],
+                'total_discounts' => $sales['discounts'],
+                'cash_sales' => $sales['cash'],
+                'card_sales' => $sales['card'],
+                'bank_sales' => $sales['bank'],
+                'expected_cash' => round($openingBalance + $sales['cash'], 2),
+                'current_total' => round($openingBalance + $sales['total'], 2),
             ],
         ]);
     }
@@ -106,7 +105,7 @@ class ShiftController extends Controller
     {
         $validated = $request->validate([
             'shift_id' => 'required|exists:shifts,id',
-            'actual_total' => 'required|numeric|min:0',
+            'cash_total' => 'required|numeric|min:0',
             'notes' => 'nullable|string',
         ]);
 
@@ -128,26 +127,27 @@ class ShiftController extends Controller
 
         $admin = $this->approvingAdmin($request, 'close a shift');
 
-        $openingBalance = $shift->opening_balance ?? 0;
+        $openingBalance = (float) ($shift->opening_balance ?? 0);
 
-        // Calculate total sales during shift
-        $totalSales = DB::table('orders')
-            ->where('user_id', auth()->id())
-            ->where('created_at', '>=', $shift->started_at ?? $shift->created_at)
-            ->where('status', 'completed')
-            ->sum('total');
-
-        $expectedTotal = $openingBalance + $totalSales;
-        $variance = $validated['actual_total'] - $expectedTotal;
+        // Only the cash is counted by hand. Card and bank amounts come from the
+        // recorded sales (without the card service charge).
+        $sales = $shift->salesSummary();
+        $cashTotal = (float) $validated['cash_total'];
+        $actualTotal = round($cashTotal + $sales['card'] + $sales['bank'], 2);
+        $expectedTotal = round($openingBalance + $sales['total'], 2);
+        $variance = round($actualTotal - $expectedTotal, 2);
 
         // Update shift with closing details
         $shift->update([
             'status' => 'closed',
             'closed_by' => $admin->id,
             'ended_at' => now(),
-            'closing_balance' => $validated['actual_total'],
+            'closing_balance' => $actualTotal,
             'expected_total' => $expectedTotal,
-            'actual_total' => $validated['actual_total'],
+            'actual_total' => $actualTotal,
+            'cash_total' => $cashTotal,
+            'card_total' => $sales['card'],
+            'bank_total' => $sales['bank'],
             'variance' => $variance,
             'notes' => $validated['notes'] ?? null,
         ]);
@@ -157,9 +157,9 @@ class ShiftController extends Controller
             ['shift_id' => $shift->id],
             [
                 'opening_balance' => $openingBalance,
-                'closing_balance' => $validated['actual_total'],
+                'closing_balance' => $actualTotal,
                 'expected_total' => $expectedTotal,
-                'actual_total' => $validated['actual_total'],
+                'actual_total' => $actualTotal,
                 'variance' => $variance,
                 'notes' => $validated['notes'] ?? null,
                 'closed_at' => now(),
@@ -215,6 +215,9 @@ class ShiftController extends Controller
                 'closing_balance' => (float) $shift->closing_balance,
                 'expected_total' => (float) $shift->expected_total,
                 'actual_total' => (float) $shift->actual_total,
+                'cash_total' => $shift->cash_total === null ? null : (float) $shift->cash_total,
+                'card_total' => (float) $shift->card_total,
+                'bank_total' => (float) $shift->bank_total,
                 'variance' => (float) $shift->variance,
                 'notes' => $shift->notes,
                 'total_sales' => (float) $totalSales,
