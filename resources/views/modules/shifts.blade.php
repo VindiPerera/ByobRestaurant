@@ -197,8 +197,8 @@
 
     <!-- Start Shift Modal -->
     <div id="startShiftModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-        <div class="bg-white rounded-lg shadow-lg max-w-md w-full mx-4">
-            <div class="bg-gradient-to-r from-blue-600 to-blue-700 p-6 text-white">
+        <div class="bg-white rounded-lg shadow-lg max-w-md w-full mx-4 max-h-[92vh] flex flex-col overflow-hidden">
+            <div class="bg-gradient-to-r from-blue-600 to-blue-700 p-6 text-white shrink-0">
                 <h2 class="text-2xl font-bold flex items-center space-x-2">
                     <i class="fas fa-play-circle"></i>
                     <span>Start New Shift</span>
@@ -206,7 +206,7 @@
                 <p class="mt-2 text-blue-100">Optionally enter your opening balance to begin the shift</p>
             </div>
 
-            <form id="startShiftForm" class="p-6 space-y-4">
+            <form id="startShiftForm" class="p-6 space-y-4 overflow-y-auto">
                 @csrf
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-2">Opening Balance (Till Float) <span class="text-gray-400 font-normal">— optional</span></label>
@@ -252,8 +252,8 @@
 
     <!-- Close Shift Modal -->
     <div id="closeShiftModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-        <div class="bg-white rounded-lg shadow-lg max-w-md w-full mx-4">
-            <div class="bg-gradient-to-r from-red-600 to-red-700 p-6 text-white">
+        <div class="bg-white rounded-lg shadow-lg max-w-md w-full mx-4 max-h-[92vh] flex flex-col overflow-hidden">
+            <div class="bg-gradient-to-r from-red-600 to-red-700 p-6 text-white shrink-0">
                 <h2 class="text-2xl font-bold flex items-center space-x-2">
                     <i class="fas fa-sign-out-alt"></i>
                     <span>Close Shift</span>
@@ -261,7 +261,7 @@
                 <p class="mt-2 text-red-100">Enter the cash, card and bank transfer amounts to reconcile and close the shift</p>
             </div>
 
-            <form id="closeShiftForm" class="p-6 space-y-4">
+            <form id="closeShiftForm" class="p-6 space-y-4 overflow-y-auto">
                 @csrf
                 <input type="hidden" id="closeShiftId" name="shift_id">
 
