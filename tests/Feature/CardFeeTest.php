@@ -92,7 +92,7 @@ class CardFeeTest extends TestCase
             ->assertOk()->assertJson(['total' => 1450, 'card_fee_amount' => 43.5, 'amount_payable' => 1493.5]);
     }
 
-    public function test_shift_close_takes_card_sales_automatically_without_the_charge(): void
+    public function test_shift_close_uses_the_cash_card_and_bank_amounts_entered(): void
     {
         $this->postJson('/shifts/start', ['opening_balance' => 500])->assertOk();
         $shiftId = $this->getJson('/shifts/active')->json('shift.id');
@@ -110,13 +110,14 @@ class CardFeeTest extends TestCase
             'total_sales' => 2900, 'card_sales' => 1900, 'cash_sales' => 1000, 'expected_cash' => 1500,
         ]]);
 
-        $this->postJson('/shifts/close', ['shift_id' => $shiftId, 'cash_total' => 1500])->assertOk();
+        $this->postJson('/shifts/close', ['shift_id' => $shiftId, 'cash_total' => 1400, 'card_total' => 1900, 'bank_total' => 50])->assertOk();
 
         $shift = \App\Models\Shift::find($shiftId);
-        $this->assertEquals(1500, $shift->cash_total);
+        $this->assertEquals(1400, $shift->cash_total);
         $this->assertEquals(1900, $shift->card_total);
-        $this->assertEquals(3400, $shift->actual_total);
-        $this->assertEquals(0, $shift->variance);
+        $this->assertEquals(50, $shift->bank_total);
+        $this->assertEquals(3350, $shift->actual_total);
+        $this->assertEquals(-50, $shift->variance); // expected 500 + 2,900
     }
 
     public function test_pos_page_knows_the_card_fee_rate(): void

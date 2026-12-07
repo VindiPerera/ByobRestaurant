@@ -106,6 +106,8 @@ class ShiftController extends Controller
         $validated = $request->validate([
             'shift_id' => 'required|exists:shifts,id',
             'cash_total' => 'required|numeric|min:0',
+            'card_total' => 'nullable|numeric|min:0',
+            'bank_total' => 'nullable|numeric|min:0',
             'notes' => 'nullable|string',
         ]);
 
@@ -129,11 +131,13 @@ class ShiftController extends Controller
 
         $openingBalance = (float) ($shift->opening_balance ?? 0);
 
-        // Only the cash is counted by hand. Card and bank amounts come from the
-        // recorded sales (without the card service charge).
+        // Cash, card and bank amounts are entered by hand (card without the
+        // service charge) and compared with the recorded sales.
         $sales = $shift->salesSummary();
         $cashTotal = (float) $validated['cash_total'];
-        $actualTotal = round($cashTotal + $sales['card'] + $sales['bank'], 2);
+        $cardTotal = (float) ($validated['card_total'] ?? 0);
+        $bankTotal = (float) ($validated['bank_total'] ?? 0);
+        $actualTotal = round($cashTotal + $cardTotal + $bankTotal, 2);
         $expectedTotal = round($openingBalance + $sales['total'], 2);
         $variance = round($actualTotal - $expectedTotal, 2);
 
@@ -146,8 +150,8 @@ class ShiftController extends Controller
             'expected_total' => $expectedTotal,
             'actual_total' => $actualTotal,
             'cash_total' => $cashTotal,
-            'card_total' => $sales['card'],
-            'bank_total' => $sales['bank'],
+            'card_total' => $cardTotal,
+            'bank_total' => $bankTotal,
             'variance' => $variance,
             'notes' => $validated['notes'] ?? null,
         ]);
