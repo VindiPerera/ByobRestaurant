@@ -38,6 +38,12 @@ class Order extends Model
         return round(max(0, $cardAmount) * (float) config('pos.card_fee_percent', 3) / 100, 2);
     }
 
+    /** The bill amount inside a card machine total, e.g. 1,493.50 charged = 1,450.00 sale. */
+    public static function withoutCardFee(float $charged): float
+    {
+        return round($charged / (1 + (float) config('pos.card_fee_percent', 3) / 100), 2);
+    }
+
     /** What the customer actually pays: the bill total plus any card charge. */
     public function amountPayable(): float
     {
