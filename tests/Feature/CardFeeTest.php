@@ -110,11 +110,11 @@ class CardFeeTest extends TestCase
             'total_sales' => 2900, 'card_sales' => 1900, 'cash_sales' => 1000, 'expected_cash' => 1500,
         ]]);
 
-        $this->postJson('/shifts/close', ['shift_id' => $shiftId, 'cash_total' => 1400, 'card_total' => 1900, 'bank_total' => 50])->assertOk();
+        $this->postJson('/shifts/close', ['shift_id' => $shiftId, 'cash_total' => 1400, 'card_total' => 1957, 'bank_total' => 50])->assertOk();
 
         $shift = \App\Models\Shift::find($shiftId);
         $this->assertEquals(1400, $shift->cash_total);
-        $this->assertEquals(1900, $shift->card_total);
+        $this->assertEquals(1900, $shift->card_total); // 1,957 on the machine, minus 3%
         $this->assertEquals(50, $shift->bank_total);
         $this->assertEquals(3350, $shift->actual_total);
         $this->assertEquals(-50, $shift->variance); // expected 500 + 2,900
