@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Order;
 use App\Models\Shift;
 use App\Models\ShiftTransaction;
 use App\Models\OrderItem;
@@ -131,11 +132,11 @@ class ShiftController extends Controller
 
         $openingBalance = (float) ($shift->opening_balance ?? 0);
 
-        // Cash, card and bank amounts are entered by hand (card without the
-        // service charge) and compared with the recorded sales.
+        // Cash, card and bank amounts are entered by hand. The card amount is the
+        // card machine total, so the service charge is taken out of it.
         $sales = $shift->salesSummary();
         $cashTotal = (float) $validated['cash_total'];
-        $cardTotal = (float) ($validated['card_total'] ?? 0);
+        $cardTotal = Order::withoutCardFee((float) ($validated['card_total'] ?? 0));
         $bankTotal = (float) ($validated['bank_total'] ?? 0);
         $actualTotal = round($cashTotal + $cardTotal + $bankTotal, 2);
         $expectedTotal = round($openingBalance + $sales['total'], 2);

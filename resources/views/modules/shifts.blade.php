@@ -295,14 +295,14 @@
                 </div>
 
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Card Amount <span class="text-gray-400 font-normal">— without service charge</span></label>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Card Amount <span class="text-gray-400 font-normal">— total on the card machine</span></label>
                     <div class="relative">
                         <span class="absolute left-3 top-3 text-gray-500 font-semibold">Rs.</span>
                         <input type="number" id="cardTotal" name="card_total" step="0.01" min="0" oninput="calculateVariance()"
                             class="w-full pl-12 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent"
                             placeholder="0.00">
                     </div>
-                    <p class="mt-1 text-xs text-gray-500">System card sales: <span id="systemCardSales">Rs. 0.00</span></p>
+                    <p class="mt-1 text-xs text-gray-500">Without {{ (float) config('pos.card_fee_percent', 3) }}% service charge: <span id="cardWithoutFee" class="font-semibold">Rs. 0.00</span></p>
                 </div>
 
                 <div>
@@ -313,7 +313,6 @@
                             class="w-full pl-12 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent"
                             placeholder="0.00">
                     </div>
-                    <p class="mt-1 text-xs text-gray-500">System bank transfers: <span id="systemBankSales">Rs. 0.00</span></p>
                 </div>
 
                 <div id="varianceAlert" class="hidden rounded-lg p-4">
@@ -529,8 +528,6 @@
                         document.getElementById('closeSummarySales').textContent = money(shift.total_sales);
                         document.getElementById('closeSummaryCash').textContent = money(shift.expected_cash);
                         document.getElementById('closeSummaryExpected').textContent = money(shift.current_total);
-                        document.getElementById('systemCardSales').textContent = money(shift.card_sales);
-                        document.getElementById('systemBankSales').textContent = money(shift.bank_sales);
                         expectedTotal = shift.current_total;
                         calculateVariance();
                     }
@@ -541,9 +538,11 @@
         function calculateVariance() {
             const amount = id => parseFloat(document.getElementById(id).value) || 0;
             const entered = document.getElementById('cashTotal').value !== '';
-            const variance = Math.round((amount('cashTotal') + amount('cardTotal') + amount('bankTotal') - expectedTotal) * 100) / 100;
+            const cardNet = Math.round(amount('cardTotal') / (1 + {{ (float) config('pos.card_fee_percent', 3) }} / 100) * 100) / 100;
+            const variance = Math.round((amount('cashTotal') + cardNet + amount('bankTotal') - expectedTotal) * 100) / 100;
             const varianceAlert = document.getElementById('varianceAlert');
             const varianceText = document.getElementById('varianceText');
+            document.getElementById('cardWithoutFee').textContent = 'Rs. ' + cardNet.toFixed(2);
 
             if (expectedTotal === null || !entered || variance === 0) {
                 varianceAlert.classList.add('hidden');
