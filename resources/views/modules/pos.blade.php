@@ -867,7 +867,7 @@
         }
 
         container.innerHTML = filtered.map(function(table) {
-            const isOccupied = table.status === 'occupied' || table.status === 'reserved';
+            const isOccupied = table.status === 'occupied' || table.status === 'reserved' || table.has_order;
             const isSelected = currentTable && currentTable.id === table.id;
 
             let itemBadge = '';

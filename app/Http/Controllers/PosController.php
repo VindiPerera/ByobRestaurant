@@ -56,6 +56,25 @@ class PosController extends Controller
         }
     }
 
+    /**
+     * Frees the table once nothing is open on it. A table that still has another
+     * open order stays occupied, so that order can be found and finished.
+     */
+    private function releaseTableIfFree(?int $tableId): void
+    {
+        if (! $tableId) {
+            return;
+        }
+
+        $stillOpen = Order::where('table_id', $tableId)
+            ->whereIn('status', ['pending', 'confirmed', 'hold'])
+            ->exists();
+
+        if (! $stillOpen) {
+            RestaurantTable::whereKey($tableId)->update(['status' => 'available', 'occupied_at' => null]);
+        }
+    }
+
     public function index()
     {
         $tables = RestaurantTable::all()->load('activeOrder.items');
@@ -86,9 +105,10 @@ class PosController extends Controller
                 'table_number' => $table->table_number,
                 'name' => $table->name,
                 'capacity' => $table->capacity,
-                'status' => $table->status,
+                // A table with an open order is occupied, whatever its stored status says.
+                'status' => $activeOrder ? 'occupied' : $table->status,
                 'section' => $table->section,
-                'occupied_at' => $table->occupied_at,
+                'occupied_at' => $table->occupied_at ?? $activeOrder?->created_at,
                 'has_order' => $activeOrder ? true : false,
                 'order_id' => $activeOrder?->id,
                 'order_items_count' => $activeOrder?->items->count() ?? 0,
@@ -588,12 +608,7 @@ class PosController extends Controller
         }
 
         $order->update(['status' => 'cancelled']);
-        if ($order->table_id) {
-            RestaurantTable::find($order->table_id)->update([
-                'status' => 'available',
-                'occupied_at' => null,
-            ]);
-        }
+        $this->releaseTableIfFree($order->table_id);
         return response()->json(['success' => true, 'message' => 'Table closed']);
     }
 
@@ -719,15 +734,7 @@ class PosController extends Controller
         }
 
         // Only update table status if this order is for dine-in (has a table_id)
-        if ($order->table_id) {
-            $table = RestaurantTable::find($order->table_id);
-            if ($table) {
-                $table->update([
-                    'status' => 'available',
-                    'occupied_at' => null,
-                ]);
-            }
-        }
+        $this->releaseTableIfFree($order->table_id);
 
         return response()->json([
             'success'               => true,

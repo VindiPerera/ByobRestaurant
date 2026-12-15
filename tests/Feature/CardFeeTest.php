@@ -124,4 +124,32 @@ class CardFeeTest extends TestCase
     {
         $this->get('/pos')->assertOk()->assertSee('const CARD_FEE_PERCENT = 3;', false);
     }
+
+    public function test_table_with_a_left_over_open_order_stays_occupied_and_listed(): void
+    {
+        $table = \App\Models\RestaurantTable::create(['table_number' => '3', 'name' => 'Table 3', 'capacity' => 4, 'status' => 'available', 'section' => 'main']);
+        $product = Product::create([
+            'name' => 'Fries', 'selling_price' => 100, 'price' => 100,
+            'quantity' => 0, 'is_unlimited_stock' => true, 'status' => 'active',
+        ]);
+
+        // Two open orders on one table, e.g. started from two screens.
+        $first = $this->postJson('/pos/order', ['order_type' => 'dine_in', 'table_id' => $table->id])->json('order_id');
+        $this->postJson("/pos/order/{$first}/item", ['product_id' => $product->id, 'quantity' => 1])->assertOk();
+        $second = $this->postJson('/pos/order', ['order_type' => 'dine_in', 'table_id' => $table->id])->json('order_id');
+        $this->postJson("/pos/order/{$second}/item", ['product_id' => $product->id, 'quantity' => 2])->assertOk();
+
+        // Paying one of them must not free the table while the other is still open.
+        $this->postJson("/pos/order/{$second}/pay", ['payment_method' => 'cash', 'amount_paid' => 200])->assertOk();
+        $this->assertSame('occupied', $table->fresh()->status);
+        $this->getJson('/pos/tables')->assertOk()->assertJsonFragment(['order_id' => $first, 'status' => 'occupied', 'order_items_count' => 1]);
+
+        // Even if the stored status is wrong, a table with an open order is shown as occupied.
+        $table->update(['status' => 'available']);
+        $this->getJson('/pos/tables')->assertJsonFragment(['order_id' => $first, 'status' => 'occupied']);
+
+        // Once the left-over order is closed the table is free again.
+        $this->postJson("/pos/order/{$first}/close-table")->assertOk();
+        $this->assertSame('available', $table->fresh()->status);
+    }
 }
