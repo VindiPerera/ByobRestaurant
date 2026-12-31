@@ -20,15 +20,19 @@
 
                 <div>
                     <label for="product_id" class="block text-sm font-semibold text-gray-900 mb-2">Product <span class="text-red-600">*</span></label>
-                    <select name="product_id" id="product_id" required
+                    @php
+                        $label = fn ($p) => $p->name . ' (' . ($p->is_unlimited_stock ? 'Unlimited' : 'Available: ' . $p->quantity) . ')';
+                        $oldProduct = $products->firstWhere('id', old('product_id'));
+                    @endphp
+                    <input type="hidden" name="product_id" id="product_id" value="{{ old('product_id') }}">
+                    <input type="text" id="product_search" list="product_options" autocomplete="off" required
+                        placeholder="Type to search a product..." value="{{ $oldProduct ? $label($oldProduct) : '' }}"
                         class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-transparent {{ $errors->has('product_id') ? 'border-red-600' : '' }}">
-                        <option value="">Select a product</option>
+                    <datalist id="product_options">
                         @foreach($products as $product)
-                            <option value="{{ $product->id }}" {{ old('product_id') == $product->id ? 'selected' : '' }}>
-                                {{ $product->name }} ({{ $product->is_unlimited_stock ? 'Unlimited' : 'Available: ' . $product->quantity }})
-                            </option>
+                            <option value="{{ $label($product) }}" data-id="{{ $product->id }}"></option>
                         @endforeach
-                    </select>
+                    </datalist>
                     @error('product_id')
                         <p class="text-red-600 text-sm mt-2">{{ $message }}</p>
                     @enderror
@@ -88,4 +92,24 @@
             </form>
         </div>
     </div>
+@endsection
+
+@section('scripts')
+<script>
+    (function () {
+        const search = document.getElementById('product_search');
+        const hidden = document.getElementById('product_id');
+        const options = Array.from(document.querySelectorAll('#product_options option'));
+
+        function sync() {
+            const match = options.find(o => o.value === search.value);
+            hidden.value = match ? match.dataset.id : '';
+            search.setCustomValidity(match ? '' : 'Pick a product from the list');
+        }
+
+        search.addEventListener('input', sync);
+        search.addEventListener('change', sync);
+        sync();
+    })();
+</script>
 @endsection
